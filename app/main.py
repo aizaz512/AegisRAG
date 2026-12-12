@@ -147,54 +147,45 @@ def health() -> HealthResponse:
 async def upload_document(
     file: UploadFile = File(...),
 ) -> IngestResponse:
-
-    filename = Path(file.filename or "").name
-
-    if not filename:
-        raise HTTPException(
-            status_code=400,
-            detail="A filename is required.",
-        )
-
-    content = await file.read()
-
-    max_bytes = settings.max_upload_mb * 1024 * 1024
-
-    if len(content) > max_bytes:
-        raise HTTPException(
-            status_code=413,
-            detail=(
-                f"File exceeds the "
-                f"{settings.max_upload_mb} MB upload limit."
-            ),
-        )
+    """Upload and ingest a supported document with bounded reading."""
 
     try:
+        raw_filename = (file.filename or "").replace("\\", "/")
+        filename = Path(raw_filename).name
+
+        if not filename:
+            raise HTTPException(
+                status_code=400,
+                detail="A filename is required.",
+            )
+
+        max_bytes = settings.max_upload_mb * 1024 * 1024
+
+        content = await file.read(max_bytes + 1)
+
+        if len(content) > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds the {settings.max_upload_mb} MB upload limit.",
+            )
+
         chunks, pages_read = load_and_split_document(
             filename,
             content,
         )
 
         document_id = hashlib.sha256(content).hexdigest()[:20]
-
-        uploaded_at = datetime.now(
-            timezone.utc
-        ).isoformat()
+        uploaded_at = datetime.now(timezone.utc).isoformat()
 
         for chunk in chunks:
-            chunk.metadata.update(
-                {
-                    "document_id": document_id,
-                    "uploaded_at": uploaded_at,
-                }
-            )
+            chunk.metadata.update({
+                "document_id": document_id,
+                "uploaded_at": uploaded_at,
+            })
 
         store = get_vector_store()
 
-        store.delete(
-            where={"document_id": document_id}
-        )
-
+        store.delete(where={"document_id": document_id})
         invalidate_bm25_index()
 
         chunk_ids = [
@@ -215,11 +206,11 @@ async def upload_document(
             filename=filename,
             chunks_created=len(chunks),
             pages_read=pages_read,
-            message=(
-                "Document extracted, split, embedded, "
-                "and stored in Chroma."
-            ),
+            message="Document extracted, split, embedded, and stored in Chroma.",
         )
+
+    except HTTPException:
+        raise
 
     except ValueError as exc:
         raise HTTPException(
@@ -228,17 +219,14 @@ async def upload_document(
         ) from exc
 
     except Exception as exc:
+        # Keep internal exception details out of API responses.
         raise HTTPException(
             status_code=500,
-            detail=(
-                f"Document ingestion failed: "
-                f"{type(exc).__name__}: {exc}"
-            ),
+            detail="Document ingestion failed.",
         ) from exc
 
     finally:
         await file.close()
-
 
 # ============================================================
 # DENSE SEMANTIC SEARCH
