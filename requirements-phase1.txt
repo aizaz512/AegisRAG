@@ -1,64 +1,28 @@
-
-# AegisRAG: document ingestion and hybrid retrieval
-
-fastapi>=0.115
-uvicorn[standard]>=0.30
-python-multipart>=0.0.9
-pydantic-settings>=2.5
-pypdf>=5.0
-python-docx>=1.1
-
-# Hugging Face and embeddings
-sentence-transformers>=4.0
-
-# LangChain
-langchain-core>=1.0
-langchain-text-splitters>=1.0
-langchain-huggingface>=0.1.0
-langchain-chroma>=0.1.0
-
-# Vector database
-chromadb>=1.0
-
-# BM25 keyword retrieval
-rank-bm25>=0.2.2,<0.3
-
-# Testing
-pytest>=8.0
-httpx>=0.27
-
-# ============================================================
-# AEGISRAG DEPENDENCIES
-# ============================================================
+# AegisRAG - Phase 1: Document ingestion and hybrid retrieval
+# Tested package versions from the existing Windows Python 3.12 environment.
 
 # FastAPI backend
-fastapi>=0.115
-uvicorn[standard]>=0.30
-python-multipart>=0.0.9
-pydantic-settings>=2.5
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+pydantic-settings==2.16.3
 
 # Document processing
-pypdf>=5.0
-python-docx>=1.1
+pypdf==7.2.0
+python-docx==1.2.0
 
-# Hugging Face and embeddings
-sentence-transformers>=4.0
+# Hugging Face embeddings
+sentence-transformers==6.3.0
 
-# LangChain
-langchain-core>=1.0
-langchain-text-splitters>=1.0
-langchain-huggingface>=0.1.0
-langchain-chroma>=0.1.0
+# LangChain components
+langchain-core==1.8.5
+langchain-text-splitters==1.2.0
+langchain-huggingface==1.3.0
+langchain-chroma==1.2.0
+langchain-chroma==1.2.0
 
 # Vector database
-chromadb>=1.0
+chromadb==1.5.9
 
 # BM25 keyword retrieval
-rank-bm25>=0.2.2,<0.3
-
-# Google Gemini LLM
-google-genai>=1.0.0,<2.0.0
-
-# Testing
-pytest>=8.0
-httpx>=0.27
+rank-bm25==0.2.2

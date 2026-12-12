@@ -1,8 +1,12 @@
+# AegisRAG - Full Graph RAG application
+
 -r requirements-phase1.txt
 
-# Phase 2-4: LLM, workflow orchestration, MCP tools, and tracing
-langchain>=1.4.0
-langgraph>=1.1.0
-langchain-google-genai>=4.0.0
-langchain[mcp]>=1.4.0
-langsmith>=0.2.0
+# Google Gemini
+google-genai==1.75.0
+
+# LangGraph workflow orchestration
+langgraph==1.2.25
+
+# SQLite checkpoint persistence
+langgraph-checkpoint-sqlite==3.1.3

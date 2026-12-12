@@ -1,0 +1,6 @@
+# AegisRAG development and testing dependencies
+
+-r requirements-full.txt
+
+# Automated testing
+pytest==9.2.0
