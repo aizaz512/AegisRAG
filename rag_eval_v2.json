@@ -1,0 +1,344 @@
+{
+  "dataset_name": "AegisRAG AI Engineering Days 1-6 RAG Quality Benchmark",
+  "version": "2.0",
+  "source_document": "AI_Engineering_Days_1_to_6_Notes.pdf",
+  "source_pages": 14,
+  "labeling_method": "Manually assigned page-level relevance labels from the source document. expected_facts are human-review criteria, not automatically scored by the current evaluator.",
+  "top_k": 5,
+  "candidate_k": 20,
+  "rank_constant": 60,
+  "batch_size": 4,
+  "max_context_chars": 12000,
+  "queries": [
+    {
+      "id": "Q001",
+      "query": "What six topics are covered across the AI Engineering study guide?",
+      "expected_answerable": true,
+      "relevant_pages": [1],
+      "expected_facts": ["Day 1 covers what an LLM does.", "Day 2 covers tokens, context and latency.", "Day 3 covers images, audio and PDFs.", "Day 4 covers controlling output.", "Day 5 covers where LLMs fail.", "Day 6 covers choosing a model."]
+    },
+    {
+      "id": "Q002",
+      "query": "What is the core mental model for an AI application, and what warning accompanies it?",
+      "expected_answerable": true,
+      "relevant_pages": [2],
+      "expected_facts": ["Prompt plus relevant context leads to model processing and generated output.", "A useful answer is not automatically verified as true."]
+    },
+    {
+      "id": "Q003",
+      "query": "Explain the next-token prediction process used by an LLM.",
+      "expected_answerable": true,
+      "relevant_pages": [3],
+      "expected_facts": ["The model scores possible next tokens.", "It selects a token using its decoding method.", "It adds the selected token and repeats the process."]
+    },
+    {
+      "id": "Q004",
+      "query": "What is the difference between tokenization, a token ID, an embedding, and model layers?",
+      "expected_answerable": true,
+      "relevant_pages": [3],
+      "expected_facts": ["Tokenization splits text into pieces.", "A token ID identifies a token in the tokenizer vocabulary.", "An embedding is a numerical vector representation.", "Model layers transform representations and use learned patterns to help predict output."]
+    },
+    {
+      "id": "Q005",
+      "query": "What do parameter labels such as 8B and 70B mean, and what does model size not guarantee?",
+      "expected_answerable": true,
+      "relevant_pages": [3],
+      "expected_facts": ["Parameters are numerical values learned during training.", "8B and 70B mean approximately 8 billion and 70 billion parameters.", "More parameters do not guarantee better results, lower cost, or faster responses."]
+    },
+    {
+      "id": "Q006",
+      "query": "What are the three stages of chat-model training described in the guide?",
+      "expected_answerable": true,
+      "relevant_pages": [3],
+      "expected_facts": ["Pretraining learns patterns from large amounts of data, often using token prediction.", "Instruction tuning teaches responses to instructions and desired-answer examples.", "Preference or feedback training encourages more helpful and appropriate responses."]
+    },
+    {
+      "id": "Q007",
+      "query": "What is an LLM hallucination, and under what conditions can it occur?",
+      "expected_answerable": true,
+      "relevant_pages": [4],
+      "expected_facts": ["A hallucination presents incorrect or unsupported information as if true.", "It can occur with ambiguous prompts, missing evidence, or a plausible but incorrect continuation."]
+    },
+    {
+      "id": "Q008",
+      "query": "Why are tokens not the same as words, and what rough English token estimate does the guide give?",
+      "expected_answerable": true,
+      "relevant_pages": [5],
+      "expected_facts": ["A token can be a whole word, part of a word, punctuation, or another text piece.", "Different tokenizers split the same sentence differently.", "For common English text, one token is sometimes roughly estimated as three-quarters of a word, but this is only a rough estimate."]
+    },
+    {
+      "id": "Q009",
+      "query": "What counts as input tokens and output tokens in an API request?",
+      "expected_answerable": true,
+      "relevant_pages": [5],
+      "expected_facts": ["Input tokens include the prompt, instructions, conversation, and supplied context.", "Output tokens are the generated response.", "Some models may also bill for internal reasoning tokens or other usage categories."]
+    },
+    {
+      "id": "Q010",
+      "query": "What formula does the guide provide for estimating API request cost?",
+      "expected_answerable": true,
+      "relevant_pages": [5],
+      "expected_facts": ["Total cost is input-token cost plus output-token cost.", "Each cost uses tokens divided by 1,000,000 and multiplied by the applicable price per million tokens.", "Input and output rates may differ."]
+    },
+    {
+      "id": "Q011",
+      "query": "In the guide's API-cost example, what are the input cost, output cost, one-request cost, and cost for 10,000 similar requests?",
+      "expected_answerable": true,
+      "relevant_pages": [5],
+      "expected_facts": ["400 input tokens at $2 per million cost $0.0008.", "200 output tokens at $10 per million cost $0.0020.", "One request costs $0.0028.", "10,000 same-sized requests cost $28."]
+    },
+    {
+      "id": "Q012",
+      "query": "What are TTFT and generation speed, and what response-time estimate is shown in the guide?",
+      "expected_answerable": true,
+      "relevant_pages": [5],
+      "expected_facts": ["TTFT is the time until the response begins appearing.", "Generation speed describes how quickly output tokens are produced, often in tokens per second.", "The example is 1.2 seconds plus 600 tokens divided by 30 tokens per second, giving about 21.2 seconds."]
+    },
+    {
+      "id": "Q013",
+      "query": "What is a context window, and what information may it include for a request?",
+      "expected_answerable": true,
+      "relevant_pages": [6],
+      "expected_facts": ["A context window is the amount of information a model can process for a request, usually measured in tokens.", "Depending on the model and API, it may include instructions, current question, conversation history, retrieved documents, tool results, and output tokens."]
+    },
+    {
+      "id": "Q014",
+      "query": "List the example token allocations for instructions, conversation history, documents, question, expected output, total, limit, and remaining budget.",
+      "expected_answerable": true,
+      "relevant_pages": [6],
+      "expected_facts": ["Instructions: 1,000 tokens.", "Conversation history: 2,000 tokens.", "Documents: 4,000 tokens.", "Question: 500 tokens.", "Expected output: 1,000 tokens.", "Total: 8,500 tokens.", "Example limit: 10,000 tokens.", "Remaining simple budget: 1,500 tokens."]
+    },
+    {
+      "id": "Q015",
+      "query": "How does the guide distinguish current context, training knowledge, and persistent memory?",
+      "expected_answerable": true,
+      "relevant_pages": [6],
+      "expected_facts": ["Context is what is available for the current request or conversation turn.", "Training knowledge is information learned during model training and is not the same as current context.", "Persistent memory is information stored separately and retrieved in a later session, such as a user preference."]
+    },
+    {
+      "id": "Q016",
+      "query": "Why does the guide say that a bigger context window is not always better for document question-answering?",
+      "expected_answerable": true,
+      "relevant_pages": [6],
+      "expected_facts": ["Irrelevant or repetitive text can make it harder to focus on important details.", "Retrieving a few relevant passages can be better than sending an entire document library."]
+    },
+    {
+      "id": "Q017",
+      "query": "What does multimodal AI mean according to the guide?",
+      "expected_answerable": true,
+      "relevant_pages": [7],
+      "expected_facts": ["Multimodal AI can work with combinations of text, images, and audio, and sometimes video or other data.", "Capability depends on the particular model and how the application sends the input."]
+    },
+    {
+      "id": "Q018",
+      "query": "What can vision-capable models do with images, and what image factors can affect processing cost?",
+      "expected_answerable": true,
+      "relevant_pages": [7],
+      "expected_facts": ["They may describe scenes, read visible text, interpret simple charts, or extract form fields.", "Images can use processing capacity or image-related tokens.", "Resolution, crops, and model-specific image handling affect cost.", "Cropping or resizing should preserve needed information."]
+    },
+    {
+      "id": "Q019",
+      "query": "What image-related weaknesses does the guide list for vision models?",
+      "expected_answerable": true,
+      "relevant_pages": [7],
+      "expected_facts": ["Counting similar objects can be unreliable.", "Small or dense text can be misread.", "Exact chart or table values can be misread."]
+    },
+    {
+      "id": "Q020",
+      "query": "Compare digital PDFs, scanned PDFs, and mixed PDFs, including the usual processing approach for each.",
+      "expected_answerable": true,
+      "relevant_pages": [7],
+      "expected_facts": ["A digital PDF often contains selectable text; extract text directly when it preserves needed information.", "A scanned PDF contains page images; use OCR or a vision-capable model.", "A mixed PDF contains text plus images, charts, or layout; combine text extraction with visual processing when needed."]
+    },
+    {
+      "id": "Q021",
+      "query": "How does audio-to-text processing differ from direct audio understanding?",
+      "expected_answerable": true,
+      "relevant_pages": [7],
+      "expected_facts": ["Audio-to-text transcribes speech and then sends the transcript to a text model.", "Direct audio understanding sends audio to an audio-capable model.", "Direct audio understanding may preserve cues such as tone or emphasis, depending on the model.", "A transcript loses some non-verbal information."]
+    },
+    {
+      "id": "Q022",
+      "query": "Which input format does the guide suggest for summarizing a clean report, reading handwriting, analyzing a chart pattern, calculating exact table values, transcribing a lecture, and analyzing spoken tone?",
+      "expected_answerable": true,
+      "relevant_pages": [7],
+      "expected_facts": ["A clean report: extracted text.", "Handwriting: image or OCR.", "Chart visual pattern: image or structured chart data.", "Exact table values: extracted table or structured data.", "Lecture transcription: audio transcription.", "Spoken tone: audio-capable model if supported."]
+    },
+    {
+      "id": "Q023",
+      "query": "What safeguards does the guide recommend for image counting, small text, chart reading, PDF tables, scanned pages, and audio transcription?",
+      "expected_answerable": true,
+      "relevant_pages": [8],
+      "expected_facts": ["For image counting, use a detector or counting method and verify.", "For small text, crop carefully, use OCR, or improve image quality.", "For charts, provide underlying data when available.", "For PDF tables, extract and validate rows and columns.", "For scanned pages, run OCR or use vision processing.", "For audio, review key fields and timestamps."]
+    },
+    {
+      "id": "Q024",
+      "query": "In the practice chart, what are the values for Products A, B, and C, which is highest, and what is the difference between the highest and lowest?",
+      "expected_answerable": true,
+      "relevant_pages": [8],
+      "expected_facts": ["Product A is 20.", "Product B is 35.", "Product C is 15.", "Product B is highest.", "The difference between highest and lowest is 20."]
+    },
+    {
+      "id": "Q025",
+      "query": "How does temperature influence token selection, and what limitations does the guide mention?",
+      "expected_answerable": true,
+      "relevant_pages": [9],
+      "expected_facts": ["Temperature influences how varied or predictable token selection is.", "Lower values usually make choices more focused; higher values often allow more variation.", "Temperature does not make an answer automatically true or creative.", "Some models do not support this setting."]
+    },
+    {
+      "id": "Q026",
+      "query": "What do maximum output tokens and stop sequences do, and what support limitation applies to stop sequences?",
+      "expected_answerable": true,
+      "relevant_pages": [9],
+      "expected_facts": ["Maximum output tokens caps response length and can reduce unnecessary output and help control cost.", "A supported stop sequence tells generation to stop when it is encountered.", "Not every model or endpoint supports stop sequences."]
+    },
+    {
+      "id": "Q027",
+      "query": "When does the guide suggest starting with a fast model, and when might a reasoning model help?",
+      "expected_answerable": true,
+      "relevant_pages": [9],
+      "expected_facts": ["Fast models are a starting choice for simple extraction, rewriting, and straightforward classification.", "A reasoning model may help with hard coding/debugging and complex planning or math.", "Testing should determine whether more compute improves accuracy."]
+    },
+    {
+      "id": "Q028",
+      "query": "What trade-off does the guide describe for using more reasoning computation?",
+      "expected_answerable": true,
+      "relevant_pages": [9],
+      "expected_facts": ["More reasoning can improve hard-task performance.", "It may add cost and latency.", "Reasoning models may have different controls, so settings should not be assumed to work identically."]
+    },
+    {
+      "id": "Q029",
+      "query": "What common strengths of LLMs are listed in the guide?",
+      "expected_answerable": true,
+      "relevant_pages": [10],
+      "expected_facts": ["Summarizing, rewriting, translating, and organizing messy text.", "Extracting named fields and classifying content.", "Generating code, explaining errors, and suggesting approaches."]
+    },
+    {
+      "id": "Q030",
+      "query": "List the common LLM failure modes and the examples given for them.",
+      "expected_answerable": true,
+      "relevant_pages": [10],
+      "expected_facts": ["Hallucination: invents a citation or unsupported detail.", "Arithmetic mistake: adds invoice totals incorrectly.", "Reasoning error: misses a condition in a multi-step task.", "Instruction failure: returns prose instead of required JSON.", "Prompt sensitivity: changes answer when wording changes.", "Outdated knowledge: uses an old version or price.", "Inconsistency: similar prompts produce different outputs."]
+    },
+    {
+      "id": "Q031",
+      "query": "What safeguards does the guide recommend to reduce LLM errors?",
+      "expected_answerable": true,
+      "relevant_pages": [10],
+      "expected_facts": ["Ground answers in trusted documents or data when appropriate, such as with RAG.", "Validate structure, types, ranges, and required fields.", "Run arithmetic with code when possible.", "Build a test set with known answers and measure error rates.", "Use human review for uncertain or high-impact cases."]
+    },
+    {
+      "id": "Q032",
+      "query": "Compare provider-hosted proprietary models with open-weight models, including their advantages and trade-offs.",
+      "expected_answerable": true,
+      "relevant_pages": [11],
+      "expected_facts": ["Provider-hosted models offer easy API access and provider-managed infrastructure, often with strong capabilities.", "Their experience is controlled by provider pricing, policy, features, and version availability.", "Open-weight models can offer more deployment control, customization, and local/private processing options.", "Open-weight hosting requires setup, hardware or hosting, maintenance, and license review."]
+    },
+    {
+      "id": "Q033",
+      "query": "What does the guide say about model knowledge cutoffs and providing up-to-date information?",
+      "expected_answerable": true,
+      "relevant_pages": [11],
+      "expected_facts": ["Training knowledge may not include events or releases after the model's training period.", "For up-to-date answers, provide current documents or use web search or a live database.", "Supplying new context does not retrain the model."]
+    },
+    {
+      "id": "Q034",
+      "query": "Why should model versions be pinned and re-tested, and what does pinning not guarantee?",
+      "expected_answerable": true,
+      "relevant_pages": [11],
+      "expected_facts": ["A familiar model name may refer to different versions, and providers may retire models.", "Use a specific version when available, keep evaluation prompts, and re-test after changes.", "Pinning improves reproducibility but does not make every generated answer identical."]
+    },
+    {
+      "id": "Q035",
+      "query": "What five criteria does the guide recommend comparing when choosing a model?",
+      "expected_answerable": true,
+      "relevant_pages": [11],
+      "expected_facts": ["Quality: correctness on the user's examples.", "Speed: how quickly the model starts and finishes.", "Cost: expected per-request and scaled cost.", "Context/features: required inputs, formats, tools, and context size.", "Privacy/rules: handling, region, retention, and license fit."]
+    },
+    {
+      "id": "Q036",
+      "query": "Describe the six-step process for comparing and choosing AI model candidates.",
+      "expected_answerable": true,
+      "relevant_pages": [12],
+      "expected_facts": ["Define the task specifically.", "Set requirements such as error rate, latency, budget, privacy, context, and modalities.", "Shortlist realistic candidates using provider documentation and relevant benchmarks.", "Test candidates on the same examples with the same prompt and known answers.", "Compare quality, latency, cost, and failure types.", "Choose a model that meets requirements and monitor/re-test it after changes."]
+    },
+    {
+      "id": "Q037",
+      "query": "What decision rule does the guide give for selecting an AI model?",
+      "expected_answerable": true,
+      "relevant_pages": [12],
+      "expected_facts": ["Choose the least complex, affordable model that meets measured quality, speed, privacy, and feature requirements.", "Use more capable models where testing shows a real benefit."]
+    },
+    {
+      "id": "Q038",
+      "query": "What three formulas are included in the quick reference for API cost, response time, and a simple context budget?",
+      "expected_answerable": true,
+      "relevant_pages": [13],
+      "expected_facts": ["Total API cost equals input cost plus output cost.", "Each cost equals tokens divided by 1,000,000 multiplied by the applicable price per million tokens.", "Estimated response time equals TTFT plus output tokens divided by generation speed.", "Simple context budget equals input tokens plus expected output tokens."]
+    },
+    {
+      "id": "U001",
+      "query": "What is the current price per million input and output tokens for Gemini 3.5 Flash Lite?",
+      "expected_answerable": false,
+      "relevant_pages": [],
+      "expected_facts": [],
+      "unsupported_reason": "The guide explains how to calculate API cost and says to use actual provider rates, but it does not provide current pricing for this named model."
+    },
+    {
+      "id": "U002",
+      "query": "Which AI model ranked first on the specific public leaderboard discussed in the guide?",
+      "expected_answerable": false,
+      "relevant_pages": [],
+      "expected_facts": [],
+      "unsupported_reason": "The guide discusses the limitations of public leaderboards but names no leaderboard or ranked model."
+    },
+    {
+      "id": "U003",
+      "query": "Who is the named author of the AI Engineering study notes?",
+      "expected_answerable": false,
+      "relevant_pages": [],
+      "expected_facts": [],
+      "unsupported_reason": "The guide does not identify a named author."
+    },
+    {
+      "id": "U004",
+      "query": "On what exact date were the AI Engineering study notes first published?",
+      "expected_answerable": false,
+      "relevant_pages": [],
+      "expected_facts": [],
+      "unsupported_reason": "The guide does not state a publication date."
+    },
+    {
+      "id": "U005",
+      "query": "What exact maximum context-window size in tokens is guaranteed by the provider for the model used in this guide?",
+      "expected_answerable": false,
+      "relevant_pages": [],
+      "expected_facts": [],
+      "unsupported_reason": "The guide provides an illustrative budget and says context limits vary by model and provider; it does not identify a model or guarantee a model limit."
+    },
+    {
+      "id": "U006",
+      "query": "What exact number of days does the provider retain customer prompts and uploaded documents?",
+      "expected_answerable": false,
+      "relevant_pages": [],
+      "expected_facts": [],
+      "unsupported_reason": "The guide lists retention as a privacy/rules consideration but gives no provider-specific retention period."
+    },
+    {
+      "id": "U007",
+      "query": "Which language does the guide prove has the lowest token count for equivalent meaning?",
+      "expected_answerable": false,
+      "relevant_pages": [],
+      "expected_facts": [],
+      "unsupported_reason": "The guide says languages and tokenizers can produce different token counts, but it does not compare or rank languages."
+    },
+    {
+      "id": "U008",
+      "query": "What measured hallucination percentage does the guide report for the models it discusses?",
+      "expected_answerable": false,
+      "relevant_pages": [],
+      "expected_facts": [],
+      "unsupported_reason": "The guide describes hallucinations and safeguards but reports no hallucination-rate measurements."
+    }
+  ]
+}

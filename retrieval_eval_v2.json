@@ -1,0 +1,277 @@
+{
+  "dataset_name": "AegisRAG AI Engineering Days 1-6 Retrieval Benchmark",
+  "version": "2.0",
+  "source_document": "AI_Engineering_Days_1_to_6_Notes.pdf",
+  "top_k": 5,
+  "candidate_k": 20,
+  "rank_constant": 60,
+  "batch_size": 4,
+  "queries": [
+    {
+      "id": "Q001",
+      "query": "What six topics are covered across the AI Engineering study guide?",
+      "relevant_pages": [
+        1
+      ]
+    },
+    {
+      "id": "Q002",
+      "query": "What is the core mental model for an AI application, and what warning accompanies it?",
+      "relevant_pages": [
+        2
+      ]
+    },
+    {
+      "id": "Q003",
+      "query": "Explain the next-token prediction process used by an LLM.",
+      "relevant_pages": [
+        3
+      ]
+    },
+    {
+      "id": "Q004",
+      "query": "What is the difference between tokenization, a token ID, an embedding, and model layers?",
+      "relevant_pages": [
+        3
+      ]
+    },
+    {
+      "id": "Q005",
+      "query": "What do parameter labels such as 8B and 70B mean, and what does model size not guarantee?",
+      "relevant_pages": [
+        3
+      ]
+    },
+    {
+      "id": "Q006",
+      "query": "What are the three stages of chat-model training described in the guide?",
+      "relevant_pages": [
+        3
+      ]
+    },
+    {
+      "id": "Q007",
+      "query": "What is an LLM hallucination, and under what conditions can it occur?",
+      "relevant_pages": [
+        4
+      ]
+    },
+    {
+      "id": "Q008",
+      "query": "Why are tokens not the same as words, and what rough English token estimate does the guide give?",
+      "relevant_pages": [
+        5
+      ]
+    },
+    {
+      "id": "Q009",
+      "query": "What counts as input tokens and output tokens in an API request?",
+      "relevant_pages": [
+        5
+      ]
+    },
+    {
+      "id": "Q010",
+      "query": "What formula does the guide provide for estimating API request cost?",
+      "relevant_pages": [
+        5
+      ]
+    },
+    {
+      "id": "Q011",
+      "query": "In the guide's API-cost example, what are the input cost, output cost, one-request cost, and cost for 10,000 similar requests?",
+      "relevant_pages": [
+        5
+      ]
+    },
+    {
+      "id": "Q012",
+      "query": "What are TTFT and generation speed, and what response-time estimate is shown in the guide?",
+      "relevant_pages": [
+        5
+      ]
+    },
+    {
+      "id": "Q013",
+      "query": "What is a context window, and what information may it include for a request?",
+      "relevant_pages": [
+        6
+      ]
+    },
+    {
+      "id": "Q014",
+      "query": "List the example token allocations for instructions, conversation history, documents, question, expected output, total, limit, and remaining budget.",
+      "relevant_pages": [
+        6
+      ]
+    },
+    {
+      "id": "Q015",
+      "query": "How does the guide distinguish current context, training knowledge, and persistent memory?",
+      "relevant_pages": [
+        6
+      ]
+    },
+    {
+      "id": "Q016",
+      "query": "Why does the guide say that a bigger context window is not always better for document question-answering?",
+      "relevant_pages": [
+        6
+      ]
+    },
+    {
+      "id": "Q017",
+      "query": "What does multimodal AI mean according to the guide?",
+      "relevant_pages": [
+        7
+      ]
+    },
+    {
+      "id": "Q018",
+      "query": "What can vision-capable models do with images, and what image factors can affect processing cost?",
+      "relevant_pages": [
+        7
+      ]
+    },
+    {
+      "id": "Q019",
+      "query": "What image-related weaknesses does the guide list for vision models?",
+      "relevant_pages": [
+        7
+      ]
+    },
+    {
+      "id": "Q020",
+      "query": "Compare digital PDFs, scanned PDFs, and mixed PDFs, including the usual processing approach for each.",
+      "relevant_pages": [
+        7
+      ]
+    },
+    {
+      "id": "Q021",
+      "query": "How does audio-to-text processing differ from direct audio understanding?",
+      "relevant_pages": [
+        7
+      ]
+    },
+    {
+      "id": "Q022",
+      "query": "Which input format does the guide suggest for summarizing a clean report, reading handwriting, analyzing a chart pattern, calculating exact table values, transcribing a lecture, and analyzing spoken tone?",
+      "relevant_pages": [
+        7
+      ]
+    },
+    {
+      "id": "Q023",
+      "query": "What safeguards does the guide recommend for image counting, small text, chart reading, PDF tables, scanned pages, and audio transcription?",
+      "relevant_pages": [
+        8
+      ]
+    },
+    {
+      "id": "Q024",
+      "query": "In the practice chart, what are the values for Products A, B, and C, which is highest, and what is the difference between the highest and lowest?",
+      "relevant_pages": [
+        8
+      ]
+    },
+    {
+      "id": "Q025",
+      "query": "How does temperature influence token selection, and what limitations does the guide mention?",
+      "relevant_pages": [
+        9
+      ]
+    },
+    {
+      "id": "Q026",
+      "query": "What do maximum output tokens and stop sequences do, and what support limitation applies to stop sequences?",
+      "relevant_pages": [
+        9
+      ]
+    },
+    {
+      "id": "Q027",
+      "query": "When does the guide suggest starting with a fast model, and when might a reasoning model help?",
+      "relevant_pages": [
+        9
+      ]
+    },
+    {
+      "id": "Q028",
+      "query": "What trade-off does the guide describe for using more reasoning computation?",
+      "relevant_pages": [
+        9
+      ]
+    },
+    {
+      "id": "Q029",
+      "query": "What common strengths of LLMs are listed in the guide?",
+      "relevant_pages": [
+        10
+      ]
+    },
+    {
+      "id": "Q030",
+      "query": "List the common LLM failure modes and the examples given for them.",
+      "relevant_pages": [
+        10
+      ]
+    },
+    {
+      "id": "Q031",
+      "query": "What safeguards does the guide recommend to reduce LLM errors?",
+      "relevant_pages": [
+        10
+      ]
+    },
+    {
+      "id": "Q032",
+      "query": "Compare provider-hosted proprietary models with open-weight models, including their advantages and trade-offs.",
+      "relevant_pages": [
+        11
+      ]
+    },
+    {
+      "id": "Q033",
+      "query": "What does the guide say about model knowledge cutoffs and providing up-to-date information?",
+      "relevant_pages": [
+        11
+      ]
+    },
+    {
+      "id": "Q034",
+      "query": "Why should model versions be pinned and re-tested, and what does pinning not guarantee?",
+      "relevant_pages": [
+        11
+      ]
+    },
+    {
+      "id": "Q035",
+      "query": "What five criteria does the guide recommend comparing when choosing a model?",
+      "relevant_pages": [
+        11
+      ]
+    },
+    {
+      "id": "Q036",
+      "query": "Describe the six-step process for comparing and choosing AI model candidates.",
+      "relevant_pages": [
+        12
+      ]
+    },
+    {
+      "id": "Q037",
+      "query": "What decision rule does the guide give for selecting an AI model?",
+      "relevant_pages": [
+        12
+      ]
+    },
+    {
+      "id": "Q038",
+      "query": "What three formulas are included in the quick reference for API cost, response time, and a simple context budget?",
+      "relevant_pages": [
+        13
+      ]
+    }
+  ]
+}
