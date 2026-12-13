@@ -1,0 +1,111 @@
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+from app.config import settings
+
+
+TEST_TOKEN = "test-token-for-aegisrag-only"
+
+
+@pytest.fixture
+def client():
+    return TestClient(main.app)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "kwargs"),
+    [
+        ("GET", "/api/v1/documents", {}),
+        (
+            "POST",
+            "/api/v1/documents/upload",
+            {"files": {"file": ("test.txt", b"test content", "text/plain")}},
+        ),
+        ("POST", "/api/v1/search", {"json": {"query": "test question"}}),
+        ("POST", "/api/v1/hybrid-search", {"json": {"query": "test question"}}),
+        ("POST", "/api/v1/reranked-search", {"json": {"query": "test question"}}),
+        ("POST", "/api/v1/ask", {"json": {"query": "test question"}}),
+        ("POST", "/api/v1/graph-ask", {"json": {"query": "test question"}}),
+        ("POST", "/api/v1/graph-chat", {"json": {"query": "test question"}}),
+    ],
+)
+def test_protected_routes_reject_missing_token(
+    client,
+    monkeypatch,
+    method,
+    path,
+    kwargs,
+):
+    monkeypatch.setattr(settings, "api_token", TEST_TOKEN)
+
+    response = client.request(method, path, **kwargs)
+
+    assert response.status_code == 401
+    assert response.headers.get("www-authenticate") == "Bearer"
+
+
+def test_protected_route_rejects_incorrect_token(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", TEST_TOKEN)
+
+    response = client.get(
+        "/api/v1/documents",
+        headers={"Authorization": "Bearer incorrect-token"},
+    )
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Missing or invalid API token."
+
+
+def test_protected_route_rejects_basic_auth(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", TEST_TOKEN)
+
+    response = client.get(
+        "/api/v1/documents",
+        headers={"Authorization": "Basic incorrect-token"},
+    )
+
+    assert response.status_code == 401
+
+
+def test_missing_server_token_fails_closed(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", "")
+
+    response = client.get("/api/v1/documents")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "API authentication is not configured."
+
+
+def test_health_endpoint_remains_public(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", "")
+
+    response = client.get("/api/v1/health")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
+def test_valid_token_allows_protected_request(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", TEST_TOKEN)
+
+    class FakeVectorStore:
+        def get(self, *, include):
+            return {"metadatas": []}
+
+    monkeypatch.setattr(
+        main,
+        "get_vector_store",
+        lambda: FakeVectorStore(),
+    )
+
+    response = client.get(
+        "/api/v1/documents",
+        headers={"Authorization": f"Bearer {TEST_TOKEN}"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["total_documents"] == 0

@@ -29,6 +29,7 @@ from app.llm_service import (  # noqa: E402
     ABSTENTION_MESSAGE,
     extract_citation_ids,
 )
+from app.security import get_api_auth_headers  # noqa: E402
 
 
 # ============================================================
@@ -81,6 +82,7 @@ def post_json(
         headers={
             "Content-Type": "application/json",
             "Accept": "application/json",
+            **get_api_auth_headers(),
         },
         method="POST",
     )

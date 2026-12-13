@@ -34,6 +34,12 @@ ENDPOINTS = {
 
 METHODS = ("dense", "hybrid", "reranked")
 
+# Make the project root importable when this script is run directly.
+if str(PROJECT_DIR) not in sys.path:
+    sys.path.insert(0, str(PROJECT_DIR))
+
+from app.security import get_api_auth_headers  # noqa: E402
+
 
 # ============================================================
 # DATASET VALIDATION
@@ -113,7 +119,11 @@ def post_json(endpoint: str, payload: dict[str, Any]) -> tuple[dict[str, Any], f
     request = Request(
         url=API_BASE_URL + endpoint,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            **get_api_auth_headers(),
+        },
         method="POST",
     )
 

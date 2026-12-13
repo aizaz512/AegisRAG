@@ -1,16 +1,14 @@
-
 from __future__ import annotations
 
 import hashlib
-
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import AsyncIterator
 from uuid import uuid4
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
@@ -53,6 +51,7 @@ from app.schemas import (
     SearchResponse,
     SearchResult,
 )
+from app.security import require_api_token
 from app.vector_store import get_vector_store
 
 
@@ -77,7 +76,6 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
     try:
         yield
-
     finally:
         clear_conversation_graph_cache()
         close_checkpointer()
@@ -117,7 +115,7 @@ app.add_middleware(
 
 
 # ============================================================
-# HEALTH ENDPOINTS
+# HEALTH ENDPOINTS (PUBLIC)
 # ============================================================
 
 @app.get("/", response_model=HealthResponse)
@@ -137,129 +135,144 @@ def health() -> HealthResponse:
 
 
 # ============================================================
-# DOCUMENT UPLOAD
+# DOCUMENT UPLOAD (PROTECTED)
 # ============================================================
 
 @app.post(
     "/api/v1/documents/upload",
     response_model=IngestResponse,
+    dependencies=[Depends(require_api_token)],
 )
 async def upload_document(
     file: UploadFile = File(...),
 ) -> IngestResponse:
-    """Upload and ingest a supported document with bounded reading."""
+    """Validate, process, and store an uploaded document."""
 
     try:
-        raw_filename = (file.filename or "").replace("\\", "/")
-        filename = Path(raw_filename).name
+        # Handle both Windows and POSIX-style path separators so a client
+        # cannot submit a path instead of a plain filename.
+        raw_filename = file.filename or ""
+        filename = PureWindowsPath(raw_filename.replace("/", "\\")).name
+        filename = filename.strip()
 
-        if not filename:
+        if not filename or filename in {".", ".."}:
             raise HTTPException(
                 status_code=400,
-                detail="A filename is required.",
+                detail="A valid filename is required.",
             )
 
         max_bytes = settings.max_upload_mb * 1024 * 1024
 
+        # Read at most one byte beyond the configured limit. This bounds the
+        # amount read by this endpoint; configure an upstream body-size limit
+        # as well when deploying behind a proxy or production ASGI server.
         content = await file.read(max_bytes + 1)
 
         if len(content) > max_bytes:
             raise HTTPException(
                 status_code=413,
-                detail=f"File exceeds the {settings.max_upload_mb} MB upload limit.",
+                detail=(
+                    f"File exceeds the {settings.max_upload_mb} MB upload limit."
+                ),
             )
 
-        chunks, pages_read = load_and_split_document(
-            filename,
-            content,
-        )
+        try:
+            chunks, pages_read = load_and_split_document(
+                filename,
+                content,
+            )
 
-        document_id = hashlib.sha256(content).hexdigest()[:20]
-        uploaded_at = datetime.now(timezone.utc).isoformat()
+            document_id = hashlib.sha256(content).hexdigest()[:20]
+            uploaded_at = datetime.now(timezone.utc).isoformat()
 
-        for chunk in chunks:
-            chunk.metadata.update({
-                "document_id": document_id,
-                "uploaded_at": uploaded_at,
-            })
+            for chunk in chunks:
+                chunk.metadata.update(
+                    {
+                        "document_id": document_id,
+                        "uploaded_at": uploaded_at,
+                    }
+                )
 
-        store = get_vector_store()
+            store = get_vector_store()
 
-        store.delete(where={"document_id": document_id})
-        invalidate_bm25_index()
+            # Replace previous chunks if identical content was uploaded before.
+            store.delete(where={"document_id": document_id})
+            invalidate_bm25_index()
 
-        chunk_ids = [
-            f"{document_id}-{index}"
-            for index in range(len(chunks))
-        ]
+            chunk_ids = [
+                f"{document_id}-{index}"
+                for index in range(len(chunks))
+            ]
 
-        store.add_documents(
-            documents=chunks,
-            ids=chunk_ids,
-        )
+            store.add_documents(
+                documents=chunks,
+                ids=chunk_ids,
+            )
 
-        invalidate_bm25_index()
+            # Ensure the keyword index is rebuilt on the next search.
+            invalidate_bm25_index()
 
-        return IngestResponse(
-            status="success",
-            document_id=document_id,
-            filename=filename,
-            chunks_created=len(chunks),
-            pages_read=pages_read,
-            message="Document extracted, split, embedded, and stored in Chroma.",
-        )
+            return IngestResponse(
+                status="success",
+                document_id=document_id,
+                filename=filename,
+                chunks_created=len(chunks),
+                pages_read=pages_read,
+                message=(
+                    "Document extracted, split, embedded, "
+                    "and stored in Chroma."
+                ),
+            )
 
-    except HTTPException:
-        raise
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=str(exc),
+            ) from exc
 
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail=str(exc),
-        ) from exc
+        except HTTPException:
+            raise
 
-    except Exception as exc:
-        # Keep internal exception details out of API responses.
-        raise HTTPException(
-            status_code=500,
-            detail="Document ingestion failed.",
-        ) from exc
+        except Exception as exc:
+            # Do not return storage, parser, model, or infrastructure details
+            # to an API caller. Full exception details remain in server logs.
+            raise HTTPException(
+                status_code=500,
+                detail="Document ingestion failed.",
+            ) from exc
 
     finally:
         await file.close()
 
+
 # ============================================================
-# DENSE SEMANTIC SEARCH
+# DENSE SEMANTIC SEARCH (PROTECTED)
 # ============================================================
 
 @app.post(
     "/api/v1/search",
     response_model=SearchResponse,
+    dependencies=[Depends(require_api_token)],
 )
 def semantic_search(
     request: SearchRequest,
 ) -> SearchResponse:
+    """Baseline dense-only retrieval, retained for comparison."""
 
     try:
-        matches = (
-            get_vector_store().similarity_search_with_score(
-                query=request.query,
-                k=request.top_k,
-            )
+        matches = get_vector_store().similarity_search_with_score(
+            query=request.query,
+            k=request.top_k,
         )
 
         results: list[SearchResult] = []
 
         for document, distance in matches:
-
             metadata = document.metadata or {}
-
             results.append(
                 SearchResult(
                     content=document.page_content,
-                    source=str(
-                        metadata.get("source", "unknown")
-                    ),
+                    source=str(metadata.get("source", "unknown")),
                     page=metadata.get("page"),
                     chunk_index=metadata.get("chunk_index"),
                     document_id=metadata.get("document_id"),
@@ -277,23 +290,24 @@ def semantic_search(
         raise HTTPException(
             status_code=500,
             detail=(
-                f"Semantic search failed: "
-                f"{type(exc).__name__}: {exc}"
+                f"Semantic search failed: {type(exc).__name__}: {exc}"
             ),
         ) from exc
 
 
 # ============================================================
-# HYBRID SEARCH
+# HYBRID SEARCH (PROTECTED)
 # ============================================================
 
 @app.post(
     "/api/v1/hybrid-search",
     response_model=HybridSearchResponse,
+    dependencies=[Depends(require_api_token)],
 )
 def hybrid_semantic_search(
     request: HybridSearchRequest,
 ) -> HybridSearchResponse:
+    """Combine dense retrieval and BM25 using Reciprocal Rank Fusion."""
 
     try:
         matches = hybrid_search(
@@ -306,16 +320,12 @@ def hybrid_semantic_search(
         results: list[HybridSearchResult] = []
 
         for item in matches:
-
             document = item["document"]
             metadata = document.metadata or {}
-
             results.append(
                 HybridSearchResult(
                     content=document.page_content,
-                    source=str(
-                        metadata.get("source", "unknown")
-                    ),
+                    source=str(metadata.get("source", "unknown")),
                     page=metadata.get("page"),
                     chunk_index=metadata.get("chunk_index"),
                     document_id=metadata.get("document_id"),
@@ -345,24 +355,23 @@ def hybrid_semantic_search(
         raise HTTPException(
             status_code=500,
             detail=(
-                f"Hybrid search failed: "
-                f"{type(exc).__name__}: {exc}"
+                f"Hybrid search failed: {type(exc).__name__}: {exc}"
             ),
         ) from exc
 
 
 # ============================================================
-# HYBRID SEARCH + CROSS-ENCODER RERANKING
+# HYBRID SEARCH + CROSS-ENCODER RERANKING (PROTECTED)
 # ============================================================
 
 @app.post(
     "/api/v1/reranked-search",
     response_model=RerankedSearchResponse,
+    dependencies=[Depends(require_api_token)],
 )
 def reranked_search(
     request: RerankedSearchRequest,
 ) -> RerankedSearchResponse:
-
     try:
         if request.candidate_k < request.top_k:
             raise ValueError(
@@ -386,16 +395,12 @@ def reranked_search(
         results: list[RerankedSearchResult] = []
 
         for item in reranked:
-
             document = item["document"]
             metadata = document.metadata or {}
-
             results.append(
                 RerankedSearchResult(
                     content=document.page_content,
-                    source=str(
-                        metadata.get("source", "unknown")
-                    ),
+                    source=str(metadata.get("source", "unknown")),
                     page=metadata.get("page"),
                     chunk_index=metadata.get("chunk_index"),
                     document_id=metadata.get("document_id"),
@@ -431,19 +436,19 @@ def reranked_search(
         raise HTTPException(
             status_code=500,
             detail=(
-                f"Reranked search failed: "
-                f"{type(exc).__name__}: {exc}"
+                f"Reranked search failed: {type(exc).__name__}: {exc}"
             ),
         ) from exc
 
 
 # ============================================================
-# PHASE 3: ORIGINAL RAG QUESTION ANSWERING
+# ORIGINAL RAG QUESTION ANSWERING (PROTECTED)
 # ============================================================
 
 @app.post(
     "/api/v1/ask",
     response_model=AskResponse,
+    dependencies=[Depends(require_api_token)],
 )
 def ask_documents(
     request: AskRequest,
@@ -459,7 +464,6 @@ def ask_documents(
             batch_size=request.batch_size,
             max_context_chars=request.max_context_chars,
         )
-
         return AskResponse(**result)
 
     except ValueError as exc:
@@ -484,19 +488,19 @@ def ask_documents(
         raise HTTPException(
             status_code=500,
             detail=(
-                f"RAG question answering failed: "
-                f"{type(exc).__name__}: {exc}"
+                f"RAG question answering failed: {type(exc).__name__}: {exc}"
             ),
         ) from exc
 
 
 # ============================================================
-# PHASE 4: LANGGRAPH RAG QUESTION ANSWERING
+# LANGGRAPH RAG QUESTION ANSWERING (PROTECTED)
 # ============================================================
 
 @app.post(
     "/api/v1/graph-ask",
     response_model=AskResponse,
+    dependencies=[Depends(require_api_token)],
 )
 def graph_ask_documents(
     request: AskRequest,
@@ -512,7 +516,6 @@ def graph_ask_documents(
             batch_size=request.batch_size,
             max_context_chars=request.max_context_chars,
         )
-
         return AskResponse(**result)
 
     except ValueError as exc:
@@ -537,40 +540,26 @@ def graph_ask_documents(
         raise HTTPException(
             status_code=500,
             detail=(
-                f"LangGraph question answering failed: "
-                f"{type(exc).__name__}: {exc}"
+                f"LangGraph question answering failed: {type(exc).__name__}: {exc}"
             ),
         ) from exc
 
 
 # ============================================================
-# PHASE 4.2: PERSISTENT LANGGRAPH CONVERSATIONS
+# PERSISTENT LANGGRAPH CONVERSATIONS (PROTECTED)
 # ============================================================
 
 @app.post(
     "/api/v1/graph-chat",
     response_model=GraphChatResponse,
+    dependencies=[Depends(require_api_token)],
 )
 def graph_chat(
     request: GraphChatRequest,
 ) -> GraphChatResponse:
-    """
-    Persistent conversation endpoint.
+    """Run a persistent conversation backed by the SQLite checkpointer."""
 
-    New conversation:
-        Omit conversation_id. The server generates a UUID.
-
-    Existing conversation:
-        Supply the conversation_id returned by the previous response.
-
-    Conversation history is restored from SQLite through
-    the LangGraph thread_id.
-    """
-
-    conversation_id = (
-        request.conversation_id
-        or uuid4()
-    )
+    conversation_id = request.conversation_id or uuid4()
 
     try:
         result = run_graph_chat(
@@ -582,7 +571,6 @@ def graph_chat(
             batch_size=request.batch_size,
             max_context_chars=request.max_context_chars,
         )
-
         return GraphChatResponse(**result)
 
     except ValueError as exc:
@@ -607,26 +595,23 @@ def graph_chat(
         raise HTTPException(
             status_code=500,
             detail=(
-                f"Persistent graph chat failed: "
-                f"{type(exc).__name__}: {exc}"
+                f"Persistent graph chat failed: {type(exc).__name__}: {exc}"
             ),
         ) from exc
 
 
 # ============================================================
-# DOCUMENT LISTING
+# DOCUMENT LISTING (PROTECTED)
 # ============================================================
 
 @app.get(
     "/api/v1/documents",
     response_model=DocumentListResponse,
+    dependencies=[Depends(require_api_token)],
 )
 def list_documents() -> DocumentListResponse:
-
     try:
-        raw = get_vector_store().get(
-            include=["metadatas"]
-        )
+        raw = get_vector_store().get(include=["metadatas"])
 
         grouped: dict[str, dict] = defaultdict(
             lambda: {
@@ -636,35 +621,23 @@ def list_documents() -> DocumentListResponse:
         )
 
         for metadata in raw.get("metadatas") or []:
-
             metadata = metadata or {}
-
-            document_id = str(
-                metadata.get("document_id", "unknown")
-            )
+            document_id = str(metadata.get("document_id", "unknown"))
 
             grouped[document_id]["source"] = str(
                 metadata.get("source", "unknown")
             )
-
             grouped[document_id]["chunk_count"] += 1
-
-            grouped[document_id]["uploaded_at"] = (
-                metadata.get("uploaded_at")
-            )
+            grouped[document_id]["uploaded_at"] = metadata.get("uploaded_at")
 
         documents = [
             DocumentSummary(
                 document_id=document_id,
                 source=values["source"],
                 chunk_count=values["chunk_count"],
-                extra={
-                    "uploaded_at": values.get("uploaded_at")
-                },
+                extra={"uploaded_at": values.get("uploaded_at")},
             )
-            for document_id, values in sorted(
-                grouped.items()
-            )
+            for document_id, values in sorted(grouped.items())
         ]
 
         return DocumentListResponse(
@@ -676,7 +649,6 @@ def list_documents() -> DocumentListResponse:
         raise HTTPException(
             status_code=500,
             detail=(
-                f"Could not list documents: "
-                f"{type(exc).__name__}: {exc}"
+                f"Could not list documents: {type(exc).__name__}: {exc}"
             ),
         ) from exc

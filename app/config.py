@@ -17,6 +17,13 @@ class Settings(BaseSettings):
     app_name: str = "AegisRAG"
     app_version: str = "0.4.0"
 
+        # API security
+    api_token: str = Field(
+        default="",
+        validation_alias="AEGIS_API_TOKEN",
+        repr=False,
+    )
+
     # Google Gemini
     google_api_key: str = Field(
         default="",

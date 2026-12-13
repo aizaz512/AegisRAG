@@ -35,6 +35,7 @@ from app.llm_service import (  # noqa: E402
     analyze_answer_citations,
     is_abstention_answer,
 )
+from app.security import get_api_auth_headers  # noqa: E402
 
 
 # ============================================================
@@ -133,7 +134,11 @@ def post_json(endpoint: str, payload: dict[str, Any]) -> tuple[dict[str, Any], f
     request = Request(
         url=API_BASE_URL + endpoint,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            **get_api_auth_headers(),
+        },
         method="POST",
     )
 
