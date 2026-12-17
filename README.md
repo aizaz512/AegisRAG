@@ -1,95 +1,388 @@
 # AegisRAG — Agentic Enterprise Knowledge & Research Copilot
 
-A portfolio project for demonstrating retrieval-augmented generation (RAG), Hugging Face embeddings, LangChain, LangGraph workflows, MCP tool interoperability, evaluation, guardrails, and API engineering.
+A portfolio-grade AI Engineering project demonstrating document ingestion, hybrid retrieval, reranking, grounded LLM generation, LangGraph orchestration, citation verification, and evaluation.
 
-**Current delivery: Phase 1 is implemented.** It supports local document ingestion and semantic retrieval. LLM answer generation, LangGraph orchestration, MCP tools, evaluation dashboard, and React UI are planned as subsequent verified phases—not falsely claimed as already implemented.
+AegisRAG is a document question-answering backend built with FastAPI, Hugging Face sentence embeddings, ChromaDB, BM25, reciprocal rank fusion (RRF), a cross-encoder reranker, Google's Gemini API, and LangGraph.
 
-## Why this project is interesting
+It is designed to answer questions from technical documents and study materials using retrieved evidence, attach source citations, check answer coverage, and abstain when the available evidence is insufficient.
 
-AegisRAG is designed for teams that need answers from internal manuals, policies, technical documentation, and support runbooks. It should cite the source passages it used and abstain when the available evidence is insufficient.
+> **Project status:** The core RAG and Graph RAG pipelines, API authentication, document-upload validation, evaluation scripts, and human-review workflow are implemented. MCP tool interoperability, a dedicated React frontend, and public production deployment are planned, not currently delivered.
 
-## Architecture at a glance
+---
 
-- **Hugging Face Hub:** distributes the selected embedding model.
-- **Transformers / Sentence Transformers:** transformer tokenizer/model ecosystem and dense text embeddings.
-- **LangChain:** document objects, chunking, embeddings/vector-store interfaces, prompts, and LLM integration.
-- **Chroma:** persistent local vector store.
-- **Gemini:** hosted answer-generation LLM (Phase 2).
-- **LangGraph:** stateful agent workflow with conditional routing and bounded retries (Phase 3).
-- **MCP:** standardized read-only tools for search/source lookup (Phase 4).
-- **FastAPI:** backend API (Phase 1 included).
-- **React + TypeScript:** UI (Phase 6).
-- **LangSmith + pytest:** observability and repeatable quality checks (Phase 5).
+## Key features
 
-See `docs/architecture.md`, `docs/tech-stack-explained.md`, and `docs/roadmap.md` for detailed explanations.
+### Document ingestion and security
+
+- PDF, DOCX, TXT, and Markdown document ingestion.
+- Text extraction, chunking, and metadata preservation.
+- Persistent local ChromaDB storage.
+- Upload validation, supported-file checks, and safe filename handling.
+- Bearer-token protection for application endpoints that access documents or run retrieval/generation.
+
+### Retrieval engineering
+
+- Dense semantic retrieval using a Hugging Face Sentence Transformers embedding model.
+- Sparse keyword retrieval using BM25.
+- Hybrid retrieval combining dense and sparse candidates.
+- Reciprocal Rank Fusion (RRF).
+- Cross-encoder reranking.
+- Source metadata including document name, page number when available, and chunk information.
+
+### Grounded answer generation
+
+- Gemini-powered RAG answer generation through the Google Gen AI SDK.
+- Source-grounded answers with citation identifiers.
+- Context preparation and relevance filtering.
+- Citation validation and answer-coverage checks.
+- Bounded correction/retry behavior.
+- Abstention when retrieved evidence is insufficient.
+
+### Graph RAG and conversational workflows
+
+- Stateful LangGraph workflow orchestration.
+- Conditional workflow routing.
+- Retrieval and reranking before generation.
+- Citation, relevance, and coverage verification.
+- SQLite-backed conversation checkpointing.
+
+### Evaluation and quality assurance
+
+- Separate Standard RAG and Graph RAG benchmark runners.
+- Independent dense, hybrid, and reranked retrieval evaluation.
+- Answerability, unsupported-question abstention, citation, and retrieval-ranking metrics.
+- Human answer-quality review workflow.
+- Automated regression tests with pytest.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[PDF / DOCX / TXT / Markdown] --> B[FastAPI Upload API]
+    B --> C[Validation and Document Loading]
+    C --> D[Text Extraction and Chunking]
+    D --> E[Hugging Face Embeddings]
+    E --> F[(Persistent ChromaDB)]
+
+    Q[User Question] --> API[FastAPI Query API]
+    API --> R1[Dense Retrieval]
+    API --> R2[BM25 Retrieval]
+    F --> R1
+    R1 --> FUSION[Hybrid Fusion / RRF]
+    R2 --> FUSION
+    FUSION --> RR[Cross-Encoder Reranking]
+    RR --> LG[LangGraph Workflow]
+    LG --> CTX[Context Preparation]
+    CTX --> GEM[Gemini LLM]
+    GEM --> CV[Citation and Coverage Verification]
+    CV -->|Supported| OUT[Grounded Answer]
+    CV -->|Correction needed| RETRY[Bounded Retry]
+    RETRY --> GEM
+    CV -->|Insufficient evidence| ABSTAIN[Abstention]
+    LG <--> DB[(SQLite Checkpoints)]
+```
+
+## Technology stack
+
+| Technology | Role |
+|---|---|
+| Python 3.12 | Application development |
+| FastAPI / Uvicorn | Backend API and local server |
+| Hugging Face Sentence Transformers | Dense text embeddings |
+| ChromaDB | Persistent vector storage |
+| BM25 (`rank-bm25`) | Sparse keyword retrieval |
+| Reciprocal Rank Fusion | Dense/sparse result fusion |
+| Cross-Encoder | Candidate reranking |
+| Google Gen AI SDK / Gemini | Hosted LLM generation and verification calls |
+| LangChain components | Document, embedding, and retrieval integrations |
+| LangGraph | Stateful workflow orchestration |
+| SQLite | Conversation checkpoint persistence |
+| Pytest | Automated tests |
+
+---
+
+## Evaluation results
+
+The following are recorded results from the current evaluation datasets. They describe performance on the evaluated document and questions; they are not a claim of general performance on arbitrary enterprise datasets.
+
+### Standard RAG benchmark
+
+| Metric | Result |
+|---|---:|
+| Total questions | 46 |
+| Answerable questions | 38 |
+| Unsupported questions | 8 |
+| Correct answer/abstention decisions | 46 / 46 |
+| Answerability accuracy | 100% |
+| Citation ID validity | 100% |
+| Paragraph citation coverage | 100% |
+| Cited-page precision | 83.77% |
+| Cited-page recall | 97.37% |
+| Average latency | 4.72 seconds |
+
+### Graph RAG benchmark
+
+| Metric | Result |
+|---|---:|
+| Total questions | 46 |
+| Successful evaluations | 46 |
+| Failed evaluations | 0 |
+| Answerability accuracy | 100% |
+| Citation structure validity | 100% |
+| Paragraph citation coverage | 100% |
+| Cited-page precision | 91.67% |
+| Cited-page recall | 100% |
+| Average latency | 11.20 seconds |
+
+### Retrieval comparison
+
+Results from the 38-question retrieval benchmark:
+
+| Metric | Dense | Hybrid | Reranked |
+|---|---:|---:|---:|
+| Recall@5 | 97.4% | 100% | 100% |
+| Precision@5 | 19.5% | 20.0% | 20.0% |
+| MRR | 0.895 | 0.912 | 0.930 |
+| nDCG@5 | 0.915 | 0.935 | 0.948 |
+| Average latency | 59 ms | 55 ms | 1.32 s |
+
+Reranking improved ranking quality in this benchmark, with additional latency. This illustrates the trade-off between retrieval quality and response speed.
+
+### Human answer-quality review
+
+The completed Graph RAG review records the following reviewer scores across 38 answerable questions:
+
+| Criterion | Recorded average |
+|---|---:|
+| Factual correctness | 2.0 / 2 |
+| Answer completeness | 2.0 / 2 |
+| Citation entailment | 2.0 / 2 |
+| Questions reviewed | 38 / 38 |
+| Total recorded score | 228 / 228 |
+
+**Evaluation limitations:** The benchmark results are based on one 14-page AI Engineering study guide. They do not establish generalization across different document types, domains, or enterprise knowledge bases. Human-review scores are recorded project-reviewer assessments, not an independent external audit. Citation ID validity and paragraph coverage are structural metrics; by themselves, they do not prove that every citation semantically entails every claim.
+
+---
 
 ## Requirements
 
-- Windows 10/11
-- Python 3.12 recommended
-- VS Code
-- Internet access for first model download
-- CPU is sufficient for the current compact embedding model
-- No local GPU or large local LLM required
+- Windows 10/11 (the documented setup below uses PowerShell).
+- Python 3.12.
+- Internet access for initial Hugging Face model download and Gemini API access.
+- CPU is sufficient for the compact embedding model; no local GPU or large local LLM is required.
 
 ## Setup on Windows PowerShell
 
+Clone or extract the repository into `D:\AegisRAG`, then open PowerShell in the project directory:
+
 ```powershell
 D:
-mkdir AegisRAG
-# Extract this ZIP into D:\AegisRAG, then:
 cd D:\AegisRAG
+```
 
+Create and activate a virtual environment:
+
+```powershell
 py -3.12 -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
 .\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements-phase1.txt
+```
 
+Install the complete application and development/test dependencies:
+
+```powershell
+python -m pip install --upgrade pip
+python -m pip install -r .\requirements-dev.txt
+```
+
+`requirements-dev.txt` includes `requirements-full.txt` and the pinned pytest dependency. `requirements-full.txt` includes `requirements-phase1.txt`, `google-genai`, LangGraph, and SQLite checkpoint persistence.
+
+Create your local environment file:
+
+```powershell
 Copy-Item .env.example .env
 ```
 
-If PowerShell blocks activation, run this only for the current terminal:
+Edit `.env` and replace the placeholder Google API key with your own key. Set a private `AEGIS_API_TOKEN` value before using protected endpoints. Never commit `.env`, API keys, or bearer tokens to GitHub.
 
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\.venv\Scripts\Activate.ps1
-```
+### Environment variables
+
+The main application settings include:
+
+| Variable | Purpose | Example/default |
+|---|---|---|
+| `GOOGLE_API_KEY` | Google Gemini API credential | Set your own key |
+| `GEMINI_MODEL` | Gemini model name | `gemini-3.5-flash-lite` in `.env.example` |
+| `GEMINI_TEMPERATURE` | Generation temperature | `0.2` |
+| `GEMINI_MAX_OUTPUT_TOKENS` | Maximum generated tokens | `2048` |
+| `AEGIS_API_TOKEN` | Shared API bearer token | Set a private value |
+| `AEGIS_EMBEDDING_MODEL` | Hugging Face embedding model | `sentence-transformers/all-MiniLM-L6-v2` |
+| `AEGIS_CHUNK_OVERLAP` | Chunk overlap | `120` |
+| `AEGIS_TOP_K` | Retrieval result count | `5` |
+| `AEGIS_MAX_UPLOAD_MB` | Upload size limit | `20` |
+
+Optional LangSmith-related variables are also listed in `.env.example`. Tracing is disabled there by default.
+
+---
 
 ## Run the API
 
+From the activated virtual environment:
+
 ```powershell
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-Open:
-- API health: http://127.0.0.1:8000/api/v1/health
-- Swagger API docs: http://127.0.0.1:8000/docs
+Open these local URLs:
 
-## Try the Phase 1 workflow
+| Resource | URL |
+|---|---|
+| API health | http://127.0.0.1:8000/api/v1/health |
+| Swagger documentation | http://127.0.0.1:8000/docs |
+| API root | http://127.0.0.1:8000/ |
+
+The root and health endpoints are public. Document and query endpoints are protected by the configured Bearer token. Use the **Authorize** control in Swagger UI to supply the token when trying protected endpoints.
+
+## Typical document workflow
 
 1. Open `http://127.0.0.1:8000/docs`.
-2. Expand `POST /api/v1/documents/upload` and upload a PDF, DOCX, TXT, or Markdown file (maximum 20 MB by default).
-3. Copy the returned `document_id`.
-4. Expand `POST /api/v1/search` and submit a question about the uploaded file.
-5. Review retrieved text, filename, page number (when available), chunk index, and Chroma distance. Lower distance means a closer match; it is not a probability.
-6. Use `GET /api/v1/documents` to see indexed files.
+2. Authorize with the configured Bearer token.
+3. Use `POST /api/v1/documents/upload` to upload a PDF, DOCX, TXT, or Markdown file.
+4. Copy the returned document identifier.
+5. Try `POST /api/v1/search`, `POST /api/v1/hybrid-search`, or `POST /api/v1/reranked-search` with a question about the uploaded document.
+6. Use `POST /api/v1/ask` or `POST /api/v1/graph-ask` for generated answers; use `POST /api/v1/graph-chat` for stateful conversations.
+7. Review the source document, page and chunk metadata, and citation references in the response.
 
-The first upload downloads/loads the embedding model. Later runs reuse the Hugging Face cache. Chroma data persists in `storage/chroma/`.
+ChromaDB data is stored locally under `storage/chroma/`. The first embedding operation may download the configured Hugging Face model; subsequent runs can use the local model cache.
+
+---
+
+## API endpoints
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/` | API root |
+| `GET` | `/api/v1/health` | Health check |
+| `POST` | `/api/v1/documents/upload` | Upload and index a document |
+| `GET` | `/api/v1/documents` | List indexed documents |
+| `POST` | `/api/v1/search` | Dense semantic search |
+| `POST` | `/api/v1/hybrid-search` | Dense and sparse hybrid retrieval |
+| `POST` | `/api/v1/reranked-search` | Hybrid retrieval with reranking |
+| `POST` | `/api/v1/ask` | Standard RAG question answering |
+| `POST` | `/api/v1/graph-ask` | Graph RAG question answering |
+| `POST` | `/api/v1/graph-chat` | Stateful Graph RAG conversation |
+
+For exact request schemas, authentication requirements, and response formats, use Swagger at `/docs`.
+
+---
 
 ## Run tests
 
+Run the complete test suite from the repository root:
+
 ```powershell
-pytest -q
+python -m pytest -q
 ```
 
-## Phase 2 API credentials
+The latest verified result during README preparation was:
 
-AegisRAG uses a hosted Gemini model for generation so a CPU-only laptop does not need to load a large LLM. Before Phase 2, add a valid Google AI API key to `.env` as `GOOGLE_API_KEY=...`. Never share the key or commit `.env` to Git.
+```text
+210 passed
+```
 
-## Resource note
+Check installed dependency consistency:
 
-Your 8 GB RAM laptop can run the compact embedding model and local Chroma store. Keep embedding batches small and use the hosted LLM API. The full stack is added in stages so you do not have to install or run every service at once.
+```powershell
+python -m pip check
+```
 
-## Portfolio honesty
+Use `python -m pytest` so the tests run with the Python interpreter from the activated virtual environment.
 
-Only list features as implemented after running and testing them. Phase 1 is a local semantic-retrieval API; it is not yet a complete production RAG agent. Add benchmark metrics only after running a documented evaluation set.
+---
+
+## Run evaluations
+
+The evaluation scripts are located in `evaluation/`. Run them from the project root with the virtual environment activated and the required environment configuration in place.
+
+Standard RAG benchmark:
+
+```powershell
+python .\evaluation\evaluate_rag.py
+```
+
+Retrieval benchmark:
+
+```powershell
+python .\evaluation\evaluate_retrieval.py
+```
+
+Graph RAG benchmark:
+
+```powershell
+python .\evaluation\evaluate_graph_rag.py
+```
+
+Interactive human review of Graph RAG answers:
+
+```powershell
+python .\evaluation\human_review.py --progress-file .\evaluation\graph_rag_human_review_progress_20261215.json
+```
+
+The benchmark scripts can make model/API calls and may take time or incur provider charges. Check each script's arguments and dataset settings before running a full benchmark. Preserve evaluation outputs you intend to publish; local smoke reports and reviewer progress files are not automatically part of the public source release.
+
+---
+
+## Security and known limitations
+
+AegisRAG includes shared-token API authentication and document-upload validation. It is currently a portfolio/development application, not a fully hardened production enterprise deployment.
+
+- Authentication uses one shared Bearer token; it is not a complete user identity or role-based authorization system.
+- Per-user document ownership and tenant isolation are not provided by shared-token authentication alone.
+- Production use requires deployment-level security controls, rate limiting, request-size limits at the proxy/server boundary, secure secret management, monitoring, and an appropriate backup/recovery strategy.
+- LLM answers can still be incorrect. Citation and coverage checks reduce some risks but do not prove every claim is true.
+- Current benchmark results are limited to the evaluated study-guide document and question set.
+- Reranking improved ranking metrics in the measured retrieval benchmark but added latency.
+- MCP integration, a dedicated React frontend, and public deployment are not included in the current delivered backend.
+
+---
+
+## Roadmap
+
+| Component | Status |
+|---|---|
+| FastAPI backend | Implemented |
+| Document ingestion and validation | Implemented |
+| Hugging Face embeddings | Implemented |
+| Persistent ChromaDB | Implemented |
+| Dense retrieval | Implemented |
+| BM25 and hybrid retrieval | Implemented |
+| RRF fusion | Implemented |
+| Cross-encoder reranking | Implemented |
+| Gemini RAG generation | Implemented |
+| LangGraph workflows | Implemented |
+| Citation verification and abstention | Implemented |
+| SQLite conversation checkpointing | Implemented |
+| Bearer-token authentication | Implemented |
+| Benchmark evaluation | Implemented |
+| Human-review workflow | Implemented |
+| MCP server/tool interoperability | Planned |
+| Dedicated React + TypeScript frontend | Planned |
+| Production deployment and monitoring | Planned |
+
+---
+
+## Portfolio objective
+
+AegisRAG demonstrates practical AI Engineering beyond a basic chatbot:
+
+- Retrieval system design and optimization.
+- LLM integration and grounded generation.
+- Stateful workflow orchestration.
+- Citation validation and abstention.
+- Evaluation-driven engineering.
+- API security and document validation.
+- Performance measurement and engineering trade-offs.
+
+**The goal is not simply to generate answers. It is to build a system that retrieves evidence, measures quality, exposes uncertainty, and makes its limitations visible.**

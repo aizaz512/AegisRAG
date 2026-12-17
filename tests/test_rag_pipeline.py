@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ def make_document(
     source: str = "AI Engineering week 1.pdf",
     page: int = 11,
     chunk_index: int = 28,
+    document_id: str = "test-document-123",
 ) -> SimpleNamespace:
     """Create a lightweight document object for testing."""
 
@@ -29,7 +31,7 @@ def make_document(
             "source": source,
             "page": page,
             "chunk_index": chunk_index,
-            "document_id": "test-document-123",
+            "document_id": document_id,
         },
     )
 
@@ -37,13 +39,24 @@ def make_document(
 def make_reranked_result(
     score: float = 0.75,
     content: str = "The document discusses task requirements and latency.",
+    source: str = "AI Engineering week 1.pdf",
+    page: int = 11,
+    chunk_index: int = 28,
+    document_id: str = "test-document-123",
+    rerank_rank: int = 1,
 ) -> dict:
     """Create a mock Cross-Encoder result."""
 
     return {
-        "document": make_document(content=content),
+        "document": make_document(
+            content=content,
+            source=source,
+            page=page,
+            chunk_index=chunk_index,
+            document_id=document_id,
+        ),
         "rerank_score": score,
-        "rerank_rank": 1,
+        "rerank_rank": rerank_rank,
     }
 
 
@@ -73,15 +86,12 @@ def mock_retrieval(
 def test_build_rag_context_assigns_source_identifiers():
     results = [
         make_reranked_result(score=0.8),
-        {
-            "document": make_document(
-                content="The second passage discusses evaluation.",
-                page=12,
-                chunk_index=32,
-            ),
-            "rerank_score": 0.6,
-            "rerank_rank": 2,
-        },
+        make_reranked_result(
+            content="The second passage discusses evaluation.",
+            page=12,
+            chunk_index=32,
+            rerank_rank=2,
+        ),
     ]
 
     context, sources = rag_pipeline.build_rag_context(
@@ -178,14 +188,22 @@ def test_weak_passages_are_rejected_before_gemini(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """
-    Verify that weak Cross-Encoder results do not reach Gemini.
+    Weak passages must remain rejected, even when they are adjacent.
     """
 
     mock_retrieval(
         monkeypatch,
         reranked_results=[
-            make_reranked_result(score=-11.13),
-            make_reranked_result(score=-11.20),
+            make_reranked_result(
+                score=-11.13,
+                chunk_index=6,
+                rerank_rank=1,
+            ),
+            make_reranked_result(
+                score=-11.20,
+                chunk_index=7,
+                rerank_rank=2,
+            ),
         ],
     )
 
@@ -213,6 +231,143 @@ def test_weak_passages_are_rejected_before_gemini(
         result["retrieval_method"]
         == "hybrid_rrf_plus_cross_encoder_relevance_filter"
     )
+
+
+def test_q006_adjacent_continuation_chunk_reaches_gemini(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """
+    Regression test for Q006.
+
+    Chunk 6 contains the beginning of the training-stages section.
+    Chunk 7 contains its continuation and all three stages.
+
+    Chunk 7 has a score below -5.0, but it must survive because
+    it immediately follows a relevant chunk in the same document.
+
+    The unrelated chunk 0 must remain excluded.
+    """
+
+    chunk_6 = make_reranked_result(
+        score=2.27949,
+        content=(
+            "4. How chat models are trained\n"
+            "Stage Simple meaning\n"
+            "Pretraining Learn patterns from large amounts "
+            "of data, often using token prediction."
+        ),
+        page=3,
+        chunk_index=6,
+        document_id="q006-document",
+        rerank_rank=1,
+    )
+
+    unrelated_chunk_0 = make_reranked_result(
+        score=-6.2009,
+        content=(
+            "An unrelated introduction discussing general "
+            "AI engineering concepts."
+        ),
+        page=1,
+        chunk_index=0,
+        document_id="q006-document",
+        rerank_rank=2,
+    )
+
+    chunk_7 = make_reranked_result(
+        score=-7.25995,
+        content=(
+            "Instruction tuning: learn to respond to "
+            "instructions and examples of desired answers.\n"
+            "Preference / feedback training: encourage "
+            "responses that are more helpful and appropriate."
+        ),
+        page=3,
+        chunk_index=7,
+        document_id="q006-document",
+        rerank_rank=3,
+    )
+
+    mock_retrieval(
+        monkeypatch,
+        reranked_results=[
+            chunk_6,
+            unrelated_chunk_0,
+            chunk_7,
+        ],
+    )
+
+    captured_context: dict[str, str] = {}
+
+    def mock_generation(**kwargs):
+        context = kwargs["context"]
+        captured_context["value"] = context
+
+        # The continuation must reach Gemini.
+        assert "Instruction tuning" in context
+        assert "Preference / feedback training" in context
+
+        # The unrelated, non-adjacent passage must not be included.
+        assert "unrelated introduction" not in context
+
+        return (
+            "The three stages are pretraining, instruction tuning, "
+            "and preference or feedback training [S1, S2]."
+        )
+
+    monkeypatch.setattr(
+        rag_pipeline,
+        "generate_grounded_answer",
+        mock_generation,
+    )
+
+    result = rag_pipeline.run_rag_pipeline(
+        query="What are the three stages of chat-model training described in the guide?",
+    )
+
+    assert result["generation_used"] is True
+    assert result["answer"].endswith("[S1, S2].")
+
+    assert result["retrieved_count"] == 2
+
+    assert [
+        source["chunk_index"]
+        for source in result["sources"]
+    ] == [6, 7]
+
+    assert [
+        source["source_id"]
+        for source in result["sources"]
+    ] == ["S1", "S2"]
+
+    assert "Instruction tuning" in captured_context["value"]
+    assert "Preference / feedback training" in captured_context["value"]
+
+
+def test_adjacent_chunk_from_another_document_is_not_rescued():
+    """Adjacent chunk indexes from different documents must not mix."""
+
+    relevant = make_reranked_result(
+        score=1.5,
+        content="Relevant passage.",
+        chunk_index=6,
+        document_id="document-A",
+    )
+
+    unrelated = make_reranked_result(
+        score=-7.0,
+        content="Passage from another document.",
+        chunk_index=7,
+        document_id="document-B",
+        rerank_rank=2,
+    )
+
+    results = rag_pipeline.include_adjacent_continuation_chunks(
+        reranked_results=[relevant, unrelated],
+        relevant_results=[relevant],
+    )
+
+    assert results == [relevant]
 
 
 def test_relevant_passage_reaches_gemini(

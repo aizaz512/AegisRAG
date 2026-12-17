@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 from functools import lru_cache
@@ -15,9 +16,9 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = "AegisRAG"
-    app_version: str = "0.4.0"
+    app_version: str = "0.6.0"
 
-        # API security
+    # API security
     api_token: str = Field(
         default="",
         validation_alias="AEGIS_API_TOKEN",
@@ -32,7 +33,7 @@ class Settings(BaseSettings):
     )
 
     gemini_model: str = Field(
-        default="gemini-3.8-flash",
+        default="gemini-3.5-flash-lite",
         validation_alias="GEMINI_MODEL",
     )
 
@@ -112,7 +113,7 @@ class Settings(BaseSettings):
         return path
 
 
-@lru_cache(maxsize=1)
+@lru_cache
 def get_settings() -> Settings:
     return Settings()
 

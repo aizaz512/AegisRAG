@@ -93,7 +93,7 @@ app = FastAPI(
         "Gemini-powered Retrieval-Augmented Generation, "
         "LangGraph orchestration, and persistent conversations."
     ),
-    version="0.6.0",
+    version=settings.app_version,
     lifespan=lifespan,
 )
 

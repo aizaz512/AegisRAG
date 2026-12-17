@@ -2,7 +2,7 @@
 
 -r requirements-phase1.txt
 
-# Google Gemini
+# Google Gemini SDK
 google-genai==1.75.0
 
 # LangGraph workflow orchestration

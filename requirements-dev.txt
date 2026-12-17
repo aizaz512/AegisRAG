@@ -1,7 +1,4 @@
-# AegisRAG development and testing dependencies
+﻿-r requirements-full.txt
 
--r requirements-full.txt
-
-# Automated testing
+# Development and testing
 pytest==9.2.0
-httpx==0.29.0

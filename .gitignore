@@ -1,4 +1,4 @@
-@'
+
 # Python environments and caches
 .venv/
 __pycache__/
@@ -25,7 +25,7 @@ data/
 *_package/
 aegisrag_claim_intro_fix/
 
-# Archived patch bundles
+# Archived patch bundles and local patch scripts
 *.zip
 apply_*.py
 fix_*.py
@@ -36,19 +36,24 @@ evaluation/graph_rag_report*.json
 evaluation/graph_rag_report*.csv
 evaluation/graph_rag_human_review_progress*.json
 evaluation/graph_rag_human_review_report*.json
+evaluation/rag_human_review_progress*.json
+evaluation/rag_human_review_report*.json
 evaluation/question_coverage_report*
 evaluation/rag_report.*
 evaluation/retrieval_report.*
 evaluation/graph_failure_diagnostics.json
 evaluation/*targeted_report.json
 
-# Editor and OS files
-.vscode/
-.DS_Store
-'@ | Set-Content .\.gitignore -Encoding utf8# Local development diagnostics (retain locally, do not commit)
-app/main_backup.py
+# Smoke-test artifacts
+evaluation/*smoke*.json
+evaluation/*smoke*.csv
+
+# Local development diagnostics
 evaluation/debug_*.py
 evaluation/diagnose_*.py
-evaluation/inspect_*.py
 evaluation/integrate_*.py
 evaluation/live_*.py
+
+# Editor and operating-system files
+.vscode/
+.DS_Store

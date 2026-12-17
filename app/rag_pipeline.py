@@ -37,7 +37,8 @@ DEFAULT_BATCH_SIZE = 4
 
 DEFAULT_MAX_CONTEXT_CHARS = 12000
 
-# Provisional relevance threshold.
+# Keep the existing relevance threshold.
+# Adjacent continuation chunks receive a separate, controlled check.
 MIN_RERANK_SCORE = -5.0
 
 # Maximum additional Gemini generation attempts after
@@ -68,6 +69,199 @@ def _build_abstention_response(
         "reranker_model": MODEL_NAME,
         "generation_used": generation_used,
     }
+
+
+# ============================================================
+# DOCUMENT METADATA HELPERS
+# ============================================================
+
+def _get_document_metadata(
+    document: Any,
+) -> dict[str, Any]:
+    """Return document metadata safely."""
+
+    metadata = getattr(document, "metadata", None)
+
+    if isinstance(metadata, dict):
+        return metadata
+
+    return {}
+
+
+def _get_document_identity(
+    document: Any,
+) -> tuple[str, str] | None:
+    """
+    Identify the source document containing a chunk.
+
+    Prefer document_id because filenames are not guaranteed to
+    be unique. Fall back to source when document_id is unavailable.
+    """
+
+    metadata = _get_document_metadata(document)
+
+    document_id = metadata.get("document_id")
+
+    if document_id is not None:
+        normalized_id = str(document_id).strip()
+
+        if normalized_id:
+            return ("document_id", normalized_id)
+
+    source = metadata.get("source")
+
+    if source is not None:
+        normalized_source = str(source).strip()
+
+        if normalized_source and normalized_source.lower() != "unknown":
+            return ("source", normalized_source)
+
+    return None
+
+
+def _get_chunk_index(
+    document: Any,
+) -> int | None:
+    """Read a valid chunk index from document metadata."""
+
+    metadata = _get_document_metadata(document)
+    value = metadata.get("chunk_index")
+
+    if value is None or isinstance(value, bool):
+        return None
+
+    try:
+        chunk_index = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+    # Do not silently convert a fractional chunk index.
+    if isinstance(value, float) and not value.is_integer():
+        return None
+
+    return chunk_index
+
+
+# ============================================================
+# ADJACENT CHUNK RECOVERY
+# ============================================================
+
+def include_adjacent_continuation_chunks(
+    reranked_results: list[dict[str, Any]],
+    relevant_results: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Preserve immediately adjacent chunks belonging to a relevant
+    passage from the same source document.
+
+    Why this is necessary:
+
+    A document may split a meaningful explanation across multiple
+    chunks. The first chunk can receive a strong Cross-Encoder score,
+    while its continuation receives a lower score because it does
+    not repeat the complete question context.
+
+    We preserve a neighboring chunk only when:
+
+    1. At least one result already passed the relevance threshold.
+    2. Both chunks belong to the same document.
+    3. Their chunk indexes differ by exactly one.
+    4. The candidate has a finite numeric reranking score.
+
+    This function does not rescue unrelated chunks, distant chunks,
+    or chunks from a query where every result failed the threshold.
+    """
+
+    if not reranked_results or not relevant_results:
+        return relevant_results
+
+    selected_item_ids = {
+        id(item)
+        for item in relevant_results
+    }
+
+    # Build anchors exclusively from results that passed the
+    # original relevance threshold.
+    relevant_anchors: list[tuple[tuple[str, str], int]] = []
+
+    for item in relevant_results:
+        document = item.get("document")
+
+        if document is None:
+            continue
+
+        document_identity = _get_document_identity(document)
+        chunk_index = _get_chunk_index(document)
+
+        if document_identity is None or chunk_index is None:
+            continue
+
+        relevant_anchors.append(
+            (document_identity, chunk_index)
+        )
+
+    if not relevant_anchors:
+        return relevant_results
+
+    # Check rejected candidates against the original relevant anchors.
+    # This avoids chaining multiple rejected chunks together.
+    for item in reranked_results:
+        if id(item) in selected_item_ids:
+            continue
+
+        document = item.get("document")
+
+        if document is None:
+            continue
+
+        # A candidate without a valid finite score must not be rescued.
+        score = item.get("rerank_score")
+
+        if not isinstance(score, (int, float)):
+            continue
+
+        if isinstance(score, bool):
+            continue
+
+        if not math.isfinite(float(score)):
+            continue
+
+        document_identity = _get_document_identity(document)
+        chunk_index = _get_chunk_index(document)
+
+        if document_identity is None or chunk_index is None:
+            continue
+
+        for anchor_identity, anchor_chunk_index in relevant_anchors:
+            same_document = (
+                document_identity == anchor_identity
+            )
+
+            immediately_adjacent = (
+                abs(chunk_index - anchor_chunk_index) == 1
+            )
+
+            if same_document and immediately_adjacent:
+                selected_item_ids.add(id(item))
+
+                logger.info(
+                    "Preserving adjacent continuation chunk: "
+                    "document=%s chunk_index=%s score=%.4f "
+                    "anchor_chunk_index=%s",
+                    document_identity,
+                    chunk_index,
+                    float(score),
+                    anchor_chunk_index,
+                )
+
+                break
+
+    # Preserve the original Cross-Encoder ranking order.
+    return [
+        item
+        for item in reranked_results
+        if id(item) in selected_item_ids
+    ]
 
 
 # ============================================================
@@ -108,7 +302,7 @@ def build_rag_context(
         if not isinstance(content, str) or not content.strip():
             continue
 
-        metadata = document.metadata or {}
+        metadata = _get_document_metadata(document)
 
         source_id = f"S{len(sources) + 1}"
 
@@ -221,7 +415,7 @@ Requirements:
 2. Do not invent facts or citations.
 3. Use only source identifiers supplied in the context.
 4. Every factual paragraph must contain at least one citation.
-5. Every numbered list item must contain its own citation.
+5. Every numbered list item must have its own citation.
 6. Place citations at the end of the relevant sentence or list item.
 7. Do not put factual claims in uncited headings.
 8. Avoid unnecessary blank lines inside numbered lists.
@@ -401,6 +595,9 @@ def run_rag_pipeline(
         if not isinstance(score, (int, float)):
             continue
 
+        if isinstance(score, bool):
+            continue
+
         score = float(score)
 
         if not math.isfinite(score):
@@ -408,6 +605,10 @@ def run_rag_pipeline(
 
         if score >= min_rerank_score:
             relevant_results.append(item)
+
+    # Keep the existing protection against entirely weak retrieval.
+    # Adjacent chunks are considered only after at least one passage
+    # has passed the original relevance threshold.
 
     if not relevant_results:
         return _build_abstention_response(
@@ -417,6 +618,28 @@ def run_rag_pipeline(
                 "hybrid_rrf_plus_cross_encoder_relevance_filter"
             ),
             generation_used=False,
+        )
+
+    # --------------------------------------------------------
+    # STEP 3B: ADJACENT CONTINUATION RECOVERY
+    # --------------------------------------------------------
+
+    threshold_passed_count = len(relevant_results)
+
+    relevant_results = include_adjacent_continuation_chunks(
+        reranked_results=reranked_results,
+        relevant_results=relevant_results,
+    )
+
+    rescued_count = (
+        len(relevant_results) - threshold_passed_count
+    )
+
+    if rescued_count > 0:
+        logger.info(
+            "RAG adjacent-chunk recovery preserved %s "
+            "additional continuation passage(s).",
+            rescued_count,
         )
 
     # --------------------------------------------------------
