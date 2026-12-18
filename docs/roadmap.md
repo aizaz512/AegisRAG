@@ -24,13 +24,13 @@ This roadmap separates features that are implemented in the v0.6.0 backend, adde
 - Dense, hybrid/RRF, and Cross-Encoder retrieval explorer.
 - Responsive desktop/mobile layout and frontend build workflow.
 
-## Next milestone — MCP interoperability
+## Added on the feature branch — MCP interoperability
 
-- Add a separate read-only MCP server exposing narrow tools: list indexed sources, search the knowledge base, and fetch an excerpt by validated source/document identifiers.
-- Keep the MCP server process separate from FastAPI initially; share internal service functions rather than making loopback HTTP calls into the API.
-- Add tool schemas, source ownership boundaries, input validation, and tests for unknown IDs and malformed arguments.
-- Verify with MCP Inspector and document transport, launch commands, and authentication boundaries.
-- Do not expose filesystem access, shell execution, or arbitrary database writes as MCP tools.
+- A separate MCP server using the current MCP Python SDK v2.
+- Read-only tools to list indexed sources, run dense + BM25 + RRF search, and fetch one chunk by exact document ID and chunk index.
+- Input constraints and source metadata; no arbitrary file-system paths or commands.
+- Local stdio transport by default; optional HTTP transport is documented as local-only until remote authentication is implemented.
+- In-memory SDK tests use fake vector-store and retrieval functions; the MCP test workflow installs only pytest and the MCP SDK, not the embedding/model stack.
 
 ## Next milestone — Production identity and security
 
