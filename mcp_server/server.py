@@ -7,8 +7,18 @@ from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from app.hybrid_search import hybrid_search
-from app.vector_store import get_vector_store
+def _get_vector_store():
+    """Load the application vector store only when a tool is invoked."""
+    from app.vector_store import get_vector_store
+
+    return get_vector_store()
+
+
+def _hybrid_search(**kwargs):
+    """Load the application's hybrid retriever only when a tool is invoked."""
+    from app.hybrid_search import hybrid_search
+
+    return hybrid_search(**kwargs)
 
 
 mcp = MCPServer(
@@ -43,7 +53,7 @@ def list_documents(
     one specific passage.
     """
     try:
-        raw = get_vector_store().get(include=["metadatas"])
+        raw = _get_vector_store().get(include=["metadatas"])
         grouped: dict[str, dict[str, Any]] = {}
 
         for metadata in raw.get("metadatas") or []:
@@ -94,7 +104,7 @@ def search_knowledge_base(
         raise ValueError("The query must contain at least 3 non-space characters.")
 
     try:
-        matches = hybrid_search(
+        matches = _hybrid_search(
             query=cleaned_query,
             top_k=top_k,
             candidate_k=max(20, top_k),
@@ -148,7 +158,7 @@ def get_source_excerpt(
         raise ValueError("document_id must not be blank.")
 
     try:
-        raw = get_vector_store().get(
+        raw = _get_vector_store().get(
             where={"document_id": safe_document_id},
             include=["documents", "metadatas"],
         )
