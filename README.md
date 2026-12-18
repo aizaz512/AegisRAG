@@ -6,7 +6,7 @@ AegisRAG is a document question-answering backend built with FastAPI, Hugging Fa
 
 It is designed to answer questions from technical documents and study materials using retrieved evidence, attach source citations, check answer coverage, and abstain when the available evidence is insufficient.
 
-> **Project status:** The v0.6.0 backend implements the RAG and Graph RAG APIs, authentication, upload validation, evaluation, and human-review workflow. This feature branch adds a React + TypeScript web client that integrates with those existing APIs. MCP tool interoperability, production identity/tenant isolation, and public deployment remain planned.
+> **Project status:** The v0.6.0 backend implements the RAG and Graph RAG APIs, authentication, upload validation, evaluation, and human-review workflow. This feature branch adds a React + TypeScript web client and a separate read-only MCP server that expose the existing backend capabilities. Production identity/tenant isolation and public deployment remain planned.
 
 ---
 
@@ -37,6 +37,13 @@ It is designed to answer questions from technical documents and study materials 
 - Citation validation and answer-coverage checks.
 - Bounded correction/retry behavior.
 - Abstention when retrieved evidence is insufficient.
+
+### MCP interoperability
+
+- A separate MCP server for compatible AI hosts and agent runtimes.
+- Read-only tools to list indexed documents, perform hybrid retrieval, and fetch a specific chunk by document ID and chunk index.
+- Input limits and narrow source lookups; no arbitrary filesystem, shell, upload, delete, or database-write tools.
+- Local stdio transport by default.
 
 ### Graph RAG and conversational workflows
 
@@ -283,6 +290,30 @@ npm run build
 npm run preview
 ```
 
+## Run the MCP server (optional)
+
+The MCP server is in the mcp_server/ directory on this feature branch. Install its optional dependencies from the repository root:
+
+~~~powershell
+python -m pip install -r .\requirements-mcp.txt
+~~~
+
+Run it locally over stdio:
+
+~~~powershell
+python -m mcp_server.server
+~~~
+
+Configure your MCP-compatible desktop app or IDE to launch that command using the project's virtual-environment Python interpreter. To inspect the tools interactively, run mcp dev mcp_server/server.py (Node.js and npx must be installed).
+
+The server exposes three read-only tools: list_documents, search_knowledge_base, and get_source_excerpt. It is a separate process and uses the local AegisRAG Chroma collection. It does not expose upload/delete, arbitrary filesystem, shell, or database-write access. Its default stdio transport is for local host integration; do not expose the optional HTTP transport publicly because remote MCP authentication is not configured.
+
+Run its isolated tests with:
+
+~~~powershell
+python -m pytest .\mcp_server\tests -q
+~~~
+
 ## API endpoints
 
 | Method | Endpoint | Purpose |
@@ -391,7 +422,7 @@ AegisRAG includes shared-token API authentication and document-upload validation
 | Bearer-token authentication | Implemented |
 | Benchmark evaluation | Implemented |
 | Human-review workflow | Implemented |
-| MCP server/tool interoperability | Planned |
+| Read-only MCP server (list/search/source excerpt) | Implemented on the feature branch; not in v0.6.0 |
 | React + TypeScript frontend | Implemented on `feature/aegisrag-web-frontend`; not in the v0.6.0 release |
 | Production deployment and monitoring | Planned |
 
