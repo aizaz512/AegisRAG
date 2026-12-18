@@ -4,7 +4,6 @@ import asyncio
 import json
 from typing import Any
 
-from langchain_core.documents import Document
 from mcp import Client
 
 from mcp_server import server as server_module
@@ -57,7 +56,7 @@ def test_list_documents_groups_chunks(monkeypatch):
             {"document_id": "doc-b", "source": "notes.md"},
         ]
     )
-    monkeypatch.setattr(server_module, "get_vector_store", lambda: store)
+    monkeypatch.setattr(server_module, "_get_vector_store", lambda: store)
 
     payload = parse_result(call_tool("list_documents", {"limit": 10}))
 
@@ -84,7 +83,9 @@ def test_list_documents_applies_limit(monkeypatch):
 
 
 def test_search_uses_hybrid_retrieval_and_returns_source_metadata(monkeypatch):
-    document = Document(
+    from types import SimpleNamespace
+
+    document = SimpleNamespace(
         page_content="AegisRAG uses dense retrieval and BM25.",
         metadata={
             "document_id": "doc-a",
@@ -95,7 +96,7 @@ def test_search_uses_hybrid_retrieval_and_returns_source_metadata(monkeypatch):
     )
     monkeypatch.setattr(
         server_module,
-        "hybrid_search",
+        "_hybrid_search",
         lambda **kwargs: [
             {
                 "document": document,
