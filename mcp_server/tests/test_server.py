@@ -74,7 +74,7 @@ def test_list_documents_applies_limit(monkeypatch):
             for i in range(4)
         ]
     )
-    monkeypatch.setattr(server_module, "get_vector_store", lambda: store)
+    monkeypatch.setattr(server_module, "_get_vector_store", lambda: store)
 
     payload = parse_result(call_tool("list_documents", {"limit": 2}))
 
@@ -132,7 +132,7 @@ def test_get_source_excerpt_returns_exact_chunk(monkeypatch):
             {"document_id": "doc-a", "chunk_index": 2, "source": "notes.md", "page": 5},
         ],
     )
-    monkeypatch.setattr(server_module, "get_vector_store", lambda: store)
+    monkeypatch.setattr(server_module, "_get_vector_store", lambda: store)
 
     payload = parse_result(
         call_tool(
@@ -152,7 +152,7 @@ def test_get_source_excerpt_rejects_unknown_chunk(monkeypatch):
         documents=["first chunk"],
         source_metadatas=[{"document_id": "doc-a", "chunk_index": 1}],
     )
-    monkeypatch.setattr(server_module, "get_vector_store", lambda: store)
+    monkeypatch.setattr(server_module, "_get_vector_store", lambda: store)
 
     result = call_tool(
         "get_source_excerpt",
