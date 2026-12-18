@@ -96,8 +96,11 @@ async function readResponse<T>(response: Response): Promise<T> {
 
 export class AegisApi {
   private readonly base: string;
-  constructor(baseUrl: string, private readonly token: string) {
+  private readonly token: string;
+
+  constructor(baseUrl: string, token: string) {
     this.base = baseUrl.replace(/\/+$/, "");
+    this.token = token;
   }
 
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
