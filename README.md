@@ -6,7 +6,7 @@ AegisRAG is a document question-answering backend built with FastAPI, Hugging Fa
 
 It is designed to answer questions from technical documents and study materials using retrieved evidence, attach source citations, check answer coverage, and abstain when the available evidence is insufficient.
 
-> **Project status:** The core RAG and Graph RAG pipelines, API authentication, document-upload validation, evaluation scripts, and human-review workflow are implemented. MCP tool interoperability, a dedicated React frontend, and public production deployment are planned, not currently delivered.
+> **Project status:** The v0.6.0 backend implements the RAG and Graph RAG APIs, authentication, upload validation, evaluation, and human-review workflow. This feature branch adds a React + TypeScript web client that integrates with those existing APIs. MCP tool interoperability, production identity/tenant isolation, and public deployment remain planned.
 
 ---
 
@@ -259,6 +259,30 @@ ChromaDB data is stored locally under `storage/chroma/`. The first embedding ope
 
 ---
 
+## Run the web frontend
+
+The React + TypeScript client is in the `frontend/` directory on the frontend feature branch. It connects to the existing API; it does not run model inference in the browser.
+
+From the repository root in Windows PowerShell:
+
+```powershell
+cd D:\AegisRAG\frontend
+Copy-Item .env.example .env
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. The frontend defaults to the backend at `http://127.0.0.1:8000`. Start the FastAPI server separately as described above.
+
+Enter the shared `AEGIS_API_TOKEN` in **API settings**. The token is kept in page memory and is not stored in local storage or compiled into the JavaScript bundle. Never put the Gemini key or API token in a `VITE_*` environment variable. The local Vite origins are already included in the backend CORS allowlist. For remote deployment, configure a specific trusted frontend origin and proper authentication before exposing the service.
+
+Build the static frontend:
+
+```powershell
+npm run build
+npm run preview
+```
+
 ## API endpoints
 
 | Method | Endpoint | Purpose |
@@ -368,7 +392,7 @@ AegisRAG includes shared-token API authentication and document-upload validation
 | Benchmark evaluation | Implemented |
 | Human-review workflow | Implemented |
 | MCP server/tool interoperability | Planned |
-| Dedicated React + TypeScript frontend | Planned |
+| React + TypeScript frontend | Implemented on `feature/aegisrag-web-frontend`; not in the v0.6.0 release |
 | Production deployment and monitoring | Planned |
 
 ---
