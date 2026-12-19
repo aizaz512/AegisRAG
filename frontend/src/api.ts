@@ -94,12 +94,44 @@ async function readResponse<T>(response: Response): Promise<T> {
   return body as T;
 }
 
+export function normalizeApiBaseUrl(baseUrl: string): string {
+  const value = baseUrl.trim();
+  if (!value) {
+    throw new Error("Enter an API base URL.");
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("Enter a valid absolute API URL, including https://.");
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error("The API URL must use HTTPS.");
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("The API URL cannot contain credentials, a query string, or a fragment.");
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+  const isLoopback = hostname === "localhost"
+    || hostname === "127.0.0.1"
+    || hostname === "[::1]";
+
+  if (parsed.protocol === "http:" && !isLoopback) {
+    throw new Error("Use HTTPS for remote API servers. HTTP is allowed only for localhost.");
+  }
+
+  return parsed.toString().replace(/\\/+$/, "");
+}
+
 export class AegisApi {
   private readonly base: string;
   private readonly token: string;
 
   constructor(baseUrl: string, token: string) {
-    this.base = baseUrl.replace(/\/+$/, "");
+    this.base = normalizeApiBaseUrl(baseUrl);
     this.token = token;
   }
 
