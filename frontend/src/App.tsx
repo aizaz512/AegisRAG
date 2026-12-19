@@ -26,6 +26,7 @@ import remarkGfm from "remark-gfm";
 import {
   AegisApi,
   ApiError,
+  normalizeApiBaseUrl,
   type AskResponse,
   type DocumentSummary,
   type HealthResponse,
@@ -44,7 +45,15 @@ type Message = {
   error?: boolean;
 };
 
-const DEFAULT_API_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+function getDefaultApiUrl(): string {
+  try {
+    return normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000");
+  } catch {
+    return "http://127.0.0.1:8000";
+  }
+}
+
+const DEFAULT_API_URL = getDefaultApiUrl();
 const ACCEPTED_TYPES = [".pdf", ".docx", ".txt", ".md"];
 
 const PAGE_DETAILS: Record<View, { title: string; subtitle: string; eyebrow: string }> = {
@@ -79,6 +88,8 @@ function App() {
   const [retrievalMode, setRetrievalMode] = useState<RetrievalMode>("hybrid");
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
   const [token, setToken] = useState("");
+  const [appliedApiUrl, setAppliedApiUrl] = useState(DEFAULT_API_URL);
+  const [appliedToken, setAppliedToken] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [online, setOnline] = useState(false);
@@ -101,14 +112,14 @@ function App() {
   const [notice, setNotice] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const api = useMemo(() => new AegisApi(apiUrl, token), [apiUrl, token]);
-  const authenticated = token.trim().length > 0;
+  const api = useMemo(() => new AegisApi(appliedApiUrl, appliedToken), [appliedApiUrl, appliedToken]);
+  const authenticated = appliedToken.trim().length > 0;
   const page = PAGE_DETAILS[view];
 
   useEffect(() => {
     let active = true;
     setHealthLoading(true);
-    new AegisApi(apiUrl, "").health()
+    new AegisApi(appliedApiUrl, "").health()
       .then((data) => {
         if (!active) return;
         setHealth(data);
@@ -123,7 +134,7 @@ function App() {
         if (active) setHealthLoading(false);
       });
     return () => { active = false; };
-  }, [apiUrl]);
+  }, [appliedApiUrl]);
 
   useEffect(() => {
     if (!authenticated || view !== "library") return;
@@ -143,6 +154,20 @@ function App() {
       });
     return () => { active = false; };
   }, [api, authenticated, view]);
+
+  const applySettings = () => {
+    try {
+      const normalizedUrl = normalizeApiBaseUrl(apiUrl);
+      setApiUrl(normalizedUrl);
+      setToken(token.trim());
+      setAppliedApiUrl(normalizedUrl);
+      setAppliedToken(token.trim());
+      setSettingsOpen(false);
+      setNotice("API settings applied. The shared token will be sent only to this configured API server.");
+    } catch (error) {
+      setNotice(getErrorText(error));
+    }
+  };
 
   const refreshDocs = async () => {
     if (!authenticated) {
@@ -384,8 +409,8 @@ function App() {
               </label>
             </div>
             <div className="settings-footer">
-              <p>The token is held in page memory only. Do not enter your Gemini API key here.</p>
-              <button className="button button-primary" onClick={() => { setSettingsOpen(false); void refreshDocs(); }}>
+              <p>The token stays in page memory and is sent to the configured API server. Only connect to a server you trust. Use HTTPS for remote servers. Never enter your Gemini API key here.</p>
+              <button className="button button-primary" onClick={applySettings}>
                 <Check size={15} /> Apply settings
               </button>
             </div>
