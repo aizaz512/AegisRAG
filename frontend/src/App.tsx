@@ -6,7 +6,6 @@ import {
   ArrowUp,
   BookOpen,
   Check,
-  ChevronDown,
   CircleAlert,
   CircleCheck,
   CloudUpload,
