@@ -123,7 +123,7 @@ export function normalizeApiBaseUrl(baseUrl: string): string {
     throw new Error("Use HTTPS for remote API servers. HTTP is allowed only for localhost.");
   }
 
-  return parsed.toString().replace(/\\/+$/, "");
+  return parsed.toString().replace(/\/+$/, "");
 }
 
 export class AegisApi {
