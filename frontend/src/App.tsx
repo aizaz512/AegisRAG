@@ -73,11 +73,6 @@ function getErrorText(error: unknown): string {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + " KB";
-  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
-}
-
 function App() {
   const [view, setView] = useState<View>("ask");
   const [answerMode, setAnswerMode] = useState<AnswerMode>("chat");
