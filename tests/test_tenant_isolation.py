@@ -65,3 +65,29 @@ def test_dense_search_discards_other_tenants_even_if_vector_adapter_leaks(monkey
 
     results = hybrid.hybrid_search("private knowledge", owner_id="alice", top_k=5, candidate_k=5)
     assert all(item["document"].metadata["owner_id"] == "alice" for item in results)
+
+
+def test_bm25_tenant_cache_is_bounded_and_evicts_least_recently_used(monkeypatch):
+    store = FakeStore()
+    monkeypatch.setattr(hybrid, "get_vector_store", lambda: store)
+    monkeypatch.setattr(hybrid, "MAX_CACHED_TENANT_SNAPSHOTS", 2)
+    hybrid.invalidate_bm25_index()
+
+    hybrid.hybrid_search("private knowledge", owner_id="alice", top_k=1, candidate_k=2)
+    hybrid.hybrid_search("private knowledge", owner_id="bob", top_k=1, candidate_k=2)
+    # Alice is the least-recently-used cache entry after Bob's access.
+    hybrid.hybrid_search("private knowledge", owner_id="charlie", top_k=1, candidate_k=2)
+
+    assert list(hybrid._snapshots) == ["bob", "charlie"]
+
+    # A later Alice request rebuilds its own snapshot without changing another tenant's data.
+    hybrid.hybrid_search("private knowledge", owner_id="alice", top_k=1, candidate_k=2)
+    assert list(hybrid._snapshots) == ["charlie", "alice"]
+    assert all(
+        row["document"].metadata["owner_id"] == owner
+        for owner, items in (
+            ("alice", hybrid.hybrid_search("private knowledge", owner_id="alice", top_k=1, candidate_k=2)),
+            ("charlie", hybrid.hybrid_search("private knowledge", owner_id="charlie", top_k=1, candidate_k=2)),
+        )
+        for row in items
+    )

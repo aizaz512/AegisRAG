@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,7 +24,9 @@ class _BM25Snapshot:
     bm25: BM25Okapi
 
 
-_snapshots: dict[str, _BM25Snapshot] = {}
+# Bound cached per-user corpora to protect process memory on the single-instance profile.
+MAX_CACHED_TENANT_SNAPSHOTS = 8
+_snapshots: OrderedDict[str, _BM25Snapshot] = OrderedDict()
 _snapshot_lock = threading.RLock()
 
 
@@ -81,9 +84,17 @@ def _get_bm25_snapshot(owner_id: str) -> _BM25Snapshot:
 
     with _snapshot_lock:
         snapshot = _snapshots.get(owner_id)
-        if snapshot is None:
-            snapshot = _build_bm25_snapshot(owner_id)
-            _snapshots[owner_id] = snapshot
+        if snapshot is not None:
+            _snapshots.move_to_end(owner_id)
+            return snapshot
+
+        snapshot = _build_bm25_snapshot(owner_id)
+        _snapshots[owner_id] = snapshot
+        _snapshots.move_to_end(owner_id)
+
+        while len(_snapshots) > MAX_CACHED_TENANT_SNAPSHOTS:
+            _snapshots.popitem(last=False)
+
         return snapshot
 
 
