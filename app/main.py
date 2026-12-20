@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -51,8 +52,21 @@ from app.schemas import (
     SearchResponse,
     SearchResult,
 )
-from app.security import require_api_token
+from app.metadata_store import (
+    MetadataStoreError,
+    create_conversation as save_conversation,
+    delete_document as delete_document_metadata,
+    get_conversation as read_conversation,
+    get_document as read_document_metadata,
+    list_documents as read_document_list,
+    touch_conversation,
+    upsert_document,
+)
+from app.security import CurrentUser, require_api_token
 from app.vector_store import get_vector_store
+
+
+logger = logging.getLogger("aegisrag.api")
 
 
 # ============================================================
@@ -71,6 +85,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         Clear the compiled conversation graph.
         Close the SQLite connection.
     """
+
+    if settings.environment.casefold() == "production":
+        if settings.auth_mode.casefold() != "supabase":
+            raise RuntimeError("Supabase Auth is required in production.")
+        if not settings.supabase_url or not settings.supabase_publishable_key:
+            raise RuntimeError("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required.")
+        if not settings.database_url:
+            raise RuntimeError("DATABASE_URL is required in production.")
+        if not settings.cors_origin_list or "*" in settings.cors_origin_list:
+            raise RuntimeError("Production CORS must contain explicit trusted origins.")
 
     initialize_checkpointer()
 
@@ -104,13 +128,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
 
@@ -134,6 +155,24 @@ def health() -> HealthResponse:
     )
 
 
+@app.get("/api/v1/health/ready")
+def readiness() -> dict[str, str]:
+    """Deployment readiness probe; internal connection details are never returned."""
+    try:
+        get_vector_store().get(limit=1, include=["metadatas"])
+        from app.graph.persistence import check_database_connection, get_checkpointer_backend
+        if not check_database_connection():
+            raise RuntimeError("Database readiness check failed.")
+        return {
+            "status": "ready",
+            "database": get_checkpointer_backend(),
+            "vector_store": "ready",
+        }
+    except Exception as exc:
+        logger.exception("Readiness check failed.")
+        raise HTTPException(status_code=503, detail="AegisRAG is not ready.") from exc
+
+
 # ============================================================
 # DOCUMENT UPLOAD (PROTECTED)
 # ============================================================
@@ -145,6 +184,7 @@ def health() -> HealthResponse:
 )
 async def upload_document(
     file: UploadFile = File(...),
+    user: CurrentUser = Depends(require_api_token),
 ) -> IngestResponse:
     """Validate, process, and store an uploaded document."""
 
@@ -182,22 +222,26 @@ async def upload_document(
                 content,
             )
 
-            document_id = hashlib.sha256(content).hexdigest()[:20]
+            document_id = hashlib.sha256(
+                user.id.encode("utf-8") + b"\0" + content
+            ).hexdigest()[:24]
             uploaded_at = datetime.now(timezone.utc).isoformat()
 
             for chunk in chunks:
                 chunk.metadata.update(
                     {
                         "document_id": document_id,
+                        "owner_id": user.id,
                         "uploaded_at": uploaded_at,
                     }
                 )
 
             store = get_vector_store()
 
-            # Replace previous chunks if identical content was uploaded before.
-            store.delete(where={"document_id": document_id})
-            invalidate_bm25_index()
+            # Replace only the same user's previous copy of this document.
+            owner_filter = {"$and": [{"owner_id": user.id}, {"document_id": document_id}]}
+            store.delete(where=owner_filter)
+            invalidate_bm25_index(user.id)
 
             chunk_ids = [
                 f"{document_id}-{index}"
@@ -209,8 +253,26 @@ async def upload_document(
                 ids=chunk_ids,
             )
 
-            # Ensure the keyword index is rebuilt on the next search.
-            invalidate_bm25_index()
+            if user.access_token:
+                try:
+                    upsert_document(
+                        user,
+                        document_id=document_id,
+                        filename=filename,
+                        content_sha256=hashlib.sha256(content).hexdigest(),
+                        chunk_count=len(chunks),
+                        pages_read=pages_read,
+                    )
+                except MetadataStoreError as exc:
+                    store.delete(where=owner_filter)
+                    invalidate_bm25_index(user.id)
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Document metadata could not be saved. Please retry.",
+                    ) from exc
+
+            # Rebuild the lexical cache for this tenant only.
+            invalidate_bm25_index(user.id)
 
             return IngestResponse(
                 status="success",
@@ -227,7 +289,7 @@ async def upload_document(
         except ValueError as exc:
             raise HTTPException(
                 status_code=400,
-                detail=str(exc),
+                detail="The AI provider is temporarily unavailable.",
             ) from exc
 
         except HTTPException:
@@ -256,6 +318,7 @@ async def upload_document(
 )
 def semantic_search(
     request: SearchRequest,
+    user: CurrentUser = Depends(require_api_token),
 ) -> SearchResponse:
     """Baseline dense-only retrieval, retained for comparison."""
 
@@ -263,6 +326,7 @@ def semantic_search(
         matches = get_vector_store().similarity_search_with_score(
             query=request.query,
             k=request.top_k,
+            filter={"owner_id": user.id},
         )
 
         results: list[SearchResult] = []
@@ -289,9 +353,7 @@ def semantic_search(
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail=(
-                f"Semantic search failed: {type(exc).__name__}: {exc}"
-            ),
+            detail="Semantic search failed. Please retry.",
         ) from exc
 
 
@@ -306,6 +368,7 @@ def semantic_search(
 )
 def hybrid_semantic_search(
     request: HybridSearchRequest,
+    user: CurrentUser = Depends(require_api_token),
 ) -> HybridSearchResponse:
     """Combine dense retrieval and BM25 using Reciprocal Rank Fusion."""
 
@@ -315,6 +378,7 @@ def hybrid_semantic_search(
             top_k=request.top_k,
             candidate_k=request.candidate_k,
             rank_constant=request.rank_constant,
+            owner_id=user.id,
         )
 
         results: list[HybridSearchResult] = []
@@ -348,15 +412,13 @@ def hybrid_semantic_search(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail=(
-                f"Hybrid search failed: {type(exc).__name__}: {exc}"
-            ),
+            detail="Hybrid search failed. Please retry.",
         ) from exc
 
 
@@ -371,6 +433,7 @@ def hybrid_semantic_search(
 )
 def reranked_search(
     request: RerankedSearchRequest,
+    user: CurrentUser = Depends(require_api_token),
 ) -> RerankedSearchResponse:
     try:
         if request.candidate_k < request.top_k:
@@ -383,6 +446,7 @@ def reranked_search(
             top_k=request.candidate_k,
             candidate_k=request.candidate_k,
             rank_constant=request.rank_constant,
+            owner_id=user.id,
         )
 
         reranked = rerank_hybrid_results(
@@ -429,15 +493,13 @@ def reranked_search(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail=(
-                f"Reranked search failed: {type(exc).__name__}: {exc}"
-            ),
+            detail="Reranked search failed. Please retry.",
         ) from exc
 
 
@@ -452,6 +514,7 @@ def reranked_search(
 )
 def ask_documents(
     request: AskRequest,
+    user: CurrentUser = Depends(require_api_token),
 ) -> AskResponse:
     """Original sequential RAG endpoint."""
 
@@ -463,33 +526,32 @@ def ask_documents(
             rank_constant=request.rank_constant,
             batch_size=request.batch_size,
             max_context_chars=request.max_context_chars,
+            owner_id=user.id,
         )
         return AskResponse(**result)
 
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except GeminiConfigurationError as exc:
         raise HTTPException(
             status_code=503,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except GeminiGenerationError as exc:
         raise HTTPException(
             status_code=502,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail=(
-                f"RAG question answering failed: {type(exc).__name__}: {exc}"
-            ),
+            detail="Question answering failed. Please retry.",
         ) from exc
 
 
@@ -504,6 +566,7 @@ def ask_documents(
 )
 def graph_ask_documents(
     request: AskRequest,
+    user: CurrentUser = Depends(require_api_token),
 ) -> AskResponse:
     """Stateless LangGraph RAG endpoint."""
 
@@ -515,33 +578,32 @@ def graph_ask_documents(
             rank_constant=request.rank_constant,
             batch_size=request.batch_size,
             max_context_chars=request.max_context_chars,
+            owner_id=user.id,
         )
         return AskResponse(**result)
 
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except GeminiConfigurationError as exc:
         raise HTTPException(
             status_code=503,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except GeminiGenerationError as exc:
         raise HTTPException(
             status_code=502,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail=(
-                f"LangGraph question answering failed: {type(exc).__name__}: {exc}"
-            ),
+            detail="Graph question answering failed. Please retry.",
         ) from exc
 
 
@@ -556,12 +618,19 @@ def graph_ask_documents(
 )
 def graph_chat(
     request: GraphChatRequest,
+    user: CurrentUser = Depends(require_api_token),
 ) -> GraphChatResponse:
     """Run a persistent conversation backed by the SQLite checkpointer."""
 
     conversation_id = request.conversation_id or uuid4()
 
     try:
+        if user.access_token:
+            if request.conversation_id is None:
+                save_conversation(user, conversation_id)
+            elif read_conversation(user, conversation_id) is None:
+                raise HTTPException(status_code=404, detail="Conversation not found.")
+
         result = run_graph_chat(
             query=request.query,
             conversation_id=str(conversation_id),
@@ -570,34 +639,80 @@ def graph_chat(
             rank_constant=request.rank_constant,
             batch_size=request.batch_size,
             max_context_chars=request.max_context_chars,
+            owner_id=user.id,
         )
+        if user.access_token:
+            touch_conversation(user, conversation_id)
         return GraphChatResponse(**result)
 
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except GeminiConfigurationError as exc:
         raise HTTPException(
             status_code=503,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except GeminiGenerationError as exc:
         raise HTTPException(
             status_code=502,
-            detail=str(exc),
+            detail="The AI provider is temporarily unavailable.",
         ) from exc
 
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail=(
-                f"Persistent graph chat failed: {type(exc).__name__}: {exc}"
-            ),
+            detail="Conversation processing failed. Please retry.",
         ) from exc
+
+
+# ============================================================
+# DOCUMENT DELETE (PROTECTED)
+# ============================================================
+
+@app.delete("/api/v1/documents/{document_id}")
+def remove_document(
+    document_id: str,
+    user: CurrentUser = Depends(require_api_token),
+) -> dict[str, str]:
+    """Delete only a document owned by the authenticated account."""
+    document_id = document_id.strip()
+    if not document_id or len(document_id) > 128:
+        raise HTTPException(status_code=400, detail="Invalid document identifier.")
+
+    try:
+        if user.access_token and read_document_metadata(user, document_id) is None:
+            raise HTTPException(status_code=404, detail="Document not found.")
+
+        owner_filter = {"$and": [{"owner_id": user.id}, {"document_id": document_id}]}
+        stored = get_vector_store().get(where=owner_filter, include=["metadatas"])
+        if not (stored.get("ids") or []):
+            raise HTTPException(status_code=404, detail="Document not found.")
+
+        get_vector_store().delete(where=owner_filter)
+        invalidate_bm25_index(user.id)
+
+        if user.access_token and not delete_document_metadata(user, document_id):
+            logger.error("Vector chunks were deleted but the document registry row remains.")
+            raise HTTPException(
+                status_code=503,
+                detail="Document search data was removed, but its registry needs repair.",
+            )
+
+        return {"status": "deleted", "document_id": document_id}
+
+    except HTTPException:
+        raise
+    except MetadataStoreError as exc:
+        logger.exception("Document registry operation failed.")
+        raise HTTPException(status_code=503, detail="Document metadata service is unavailable.") from exc
+    except Exception as exc:
+        logger.exception("Document deletion failed.")
+        raise HTTPException(status_code=500, detail="Document could not be deleted.") from exc
 
 
 # ============================================================
@@ -609,9 +724,33 @@ def graph_chat(
     response_model=DocumentListResponse,
     dependencies=[Depends(require_api_token)],
 )
-def list_documents() -> DocumentListResponse:
+def list_documents(
+    user: CurrentUser = Depends(require_api_token),
+) -> DocumentListResponse:
     try:
-        raw = get_vector_store().get(include=["metadatas"])
+        if user.access_token:
+            rows = read_document_list(user)
+            documents = [
+                DocumentSummary(
+                    document_id=str(row["document_id"]),
+                    source=str(row["filename"]),
+                    chunk_count=int(row["chunk_count"]),
+                    extra={
+                        "uploaded_at": row.get("uploaded_at"),
+                        "pages_read": row.get("pages_read"),
+                    },
+                )
+                for row in rows
+            ]
+            return DocumentListResponse(
+                documents=documents,
+                total_documents=len(documents),
+            )
+
+        raw = get_vector_store().get(
+            where={"owner_id": user.id},
+            include=["metadatas"],
+        )
 
         grouped: dict[str, dict] = defaultdict(
             lambda: {
@@ -648,7 +787,5 @@ def list_documents() -> DocumentListResponse:
     except Exception as exc:
         raise HTTPException(
             status_code=500,
-            detail=(
-                f"Could not list documents: {type(exc).__name__}: {exc}"
-            ),
+            detail="Could not list documents. Please retry.",
         ) from exc

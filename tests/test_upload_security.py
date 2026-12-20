@@ -10,6 +10,9 @@ from fastapi import HTTPException, UploadFile
 from langchain_core.documents import Document
 
 from app import main
+from app.security import CurrentUser
+
+TEST_USER = CurrentUser(id="local-development", role="local")
 
 
 class FakeVectorStore:
@@ -37,7 +40,7 @@ def make_upload(
 
 
 def run_upload(upload: UploadFile):
-    return asyncio.run(main.upload_document(upload))
+    return asyncio.run(main.upload_document(upload, user=TEST_USER))
 
 
 def configure_successful_upload(monkeypatch, filename="sample.txt"):
@@ -68,7 +71,7 @@ def configure_successful_upload(monkeypatch, filename="sample.txt"):
     monkeypatch.setattr(
         main,
         "invalidate_bm25_index",
-        lambda: None,
+        lambda owner_id=None: None,
     )
 
     return store, captured
@@ -84,7 +87,7 @@ def test_upload_accepts_valid_document(monkeypatch):
 
     response = run_upload(upload)
 
-    expected_id = hashlib.sha256(content).hexdigest()[:20]
+    expected_id = hashlib.sha256(b"local-development\0" + content).hexdigest()[:24]
 
     assert response.status == "success"
     assert response.document_id == expected_id
@@ -95,13 +98,14 @@ def test_upload_accepts_valid_document(monkeypatch):
     assert captured["filename"] == "sample.txt"
 
     assert store.deleted == [
-        {"document_id": expected_id}
+        {"$and": [{"owner_id": "local-development"}, {"document_id": expected_id}]}
     ]
 
     assert len(store.added_documents) == 1
     assert store.added_ids == [f"{expected_id}-0"]
 
     assert store.added_documents[0].metadata["document_id"] == expected_id
+    assert store.added_documents[0].metadata["owner_id"] == "local-development"
     assert upload.file.closed
 
 

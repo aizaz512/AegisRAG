@@ -57,7 +57,7 @@ def test_protected_route_rejects_incorrect_token(client, monkeypatch):
     )
 
     assert response.status_code == 401
-    assert response.json()["detail"] == "Missing or invalid API token."
+    assert response.json()["detail"] == "Your session is missing, invalid, or expired. Please sign in again."
 
 
 def test_protected_route_rejects_basic_auth(client, monkeypatch):
@@ -77,7 +77,7 @@ def test_missing_server_token_fails_closed(client, monkeypatch):
     response = client.get("/api/v1/documents")
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "API authentication is not configured."
+    assert response.json()["detail"] == "Local API authentication is not configured."
 
 
 def test_health_endpoint_remains_public(client, monkeypatch):
@@ -93,8 +93,9 @@ def test_valid_token_allows_protected_request(client, monkeypatch):
     monkeypatch.setattr(settings, "api_token", TEST_TOKEN)
 
     class FakeVectorStore:
-        def get(self, *, include):
-            return {"metadatas": []}
+        def get(self, *, include, where=None):
+            assert where == {"owner_id": "local-development"}
+            return {"metadatas": [], "ids": []}
 
     monkeypatch.setattr(
         main,
