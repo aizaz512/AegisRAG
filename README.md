@@ -6,7 +6,7 @@ AegisRAG is a document question-answering backend built with FastAPI, Hugging Fa
 
 It is designed to answer questions from technical documents and study materials using retrieved evidence, attach source citations, check answer coverage, and abstain when the available evidence is insufficient.
 
-> **Project status:** The v0.6.0 backend implements the RAG and Graph RAG APIs, authentication, upload validation, evaluation, and human-review workflow. This feature branch adds a React + TypeScript web client and a separate read-only MCP server that expose the existing backend capabilities. Production identity/tenant isolation and public deployment remain planned.
+> **Project status:** This feature branch now contains Supabase email/password authentication in the React client, verified Supabase user identity in FastAPI, owner-scoped Chroma and BM25 retrieval, owner-scoped graph conversation threads, PostgreSQL LangGraph checkpointer support, document ownership metadata/RLS, and production container configuration. The Supabase project schema has been applied. A deployed service is **not yet live**: production DB credentials, Auth redirect allowlists, persistent-volume hosting, and live two-user acceptance tests remain required.
 
 ---
 
@@ -51,7 +51,7 @@ It is designed to answer questions from technical documents and study materials 
 - Conditional workflow routing.
 - Retrieval and reranking before generation.
 - Citation, relevance, and coverage verification.
-- SQLite-backed conversation checkpointing.
+- SQLite-backed local conversation checkpoints and PostgreSQL-backed production checkpoint support.
 
 ### Evaluation and quality assurance
 
@@ -393,9 +393,11 @@ The benchmark scripts can make model/API calls and may take time or incur provid
 
 AegisRAG includes shared-token API authentication and document-upload validation. It is currently a portfolio/development application, not a fully hardened production enterprise deployment.
 
-- Authentication uses one shared Bearer token; it is not a complete user identity or role-based authorization system.
-- Per-user document ownership and tenant isolation are not provided by shared-token authentication alone.
-- Production use requires deployment-level security controls, rate limiting, request-size limits at the proxy/server boundary, secure secret management, monitoring, and an appropriate backup/recovery strategy.
+- Local development retains a shared Bearer token. Production mode requires Supabase Auth and a user-specific signed access token.
+- Chroma dense retrieval, BM25 retrieval, document listing/deletion, and Graph Chat thread IDs are scoped to the verified user ID. Supabase document and conversation registries use RLS policies.
+- The first production deployment profile uses one API instance and one worker because Chroma is stored on a persistent local volume and BM25 caches are process-local. It is not a horizontal multi-replica design.
+- Production still requires a configured TLS database URL, provider-side HTTPS, exact CORS and Auth redirect allowlists, a persistent volume, rate limiting at the gateway/WAF, backup/restore drills, and live two-user isolation testing.
+- The local stdio MCP server is a development integration and is disabled in production mode until it has authenticated, user-scoped access.
 - LLM answers can still be incorrect. Citation and coverage checks reduce some risks but do not prove every claim is true.
 - Current benchmark results are limited to the evaluated study-guide document and question set.
 - Reranking improved ranking metrics in the measured retrieval benchmark but added latency.
@@ -419,12 +421,18 @@ AegisRAG includes shared-token API authentication and document-upload validation
 | LangGraph workflows | Implemented |
 | Citation verification and abstention | Implemented |
 | SQLite conversation checkpointing | Implemented |
-| Bearer-token authentication | Implemented |
+| Local Bearer-token authentication | Implemented |
+| Supabase JWT authentication | Implemented on the production-readiness branch; live sign-in configuration must be tested |
+| Per-user vector and lexical retrieval | Implemented on the production-readiness branch |
+| Document/conversation ownership registry with RLS | Implemented and applied to the dedicated AegisRAG Supabase project |
+| PostgreSQL LangGraph checkpoint adapter | Implemented; requires DATABASE_URL at runtime |
+| Docker single-instance profile | Planned |
 | Benchmark evaluation | Implemented |
 | Human-review workflow | Implemented |
 | Read-only MCP server (list/search/source excerpt) | Implemented on the feature branch; not in v0.6.0 |
 | React + TypeScript frontend | Implemented on `feature/aegisrag-web-frontend`; not in the v0.6.0 release |
-| Production deployment and monitoring | Planned |
+| Production deployment | Configuration prepared; hosting, persistent disk, credentials, and live acceptance tests remain |
+| Production monitoring and backup/restore drill | Planned |
 
 ---
 

@@ -1,0 +1,44 @@
+name: Backend tests
+
+on:
+  push:
+    paths:
+      - "app/**"
+      - "tests/**"
+      - "requirements*.txt"
+      - ".github/workflows/backend.yml"
+  pull_request:
+    paths:
+      - "app/**"
+      - "tests/**"
+      - "requirements*.txt"
+      - ".github/workflows/backend.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      AEGIS_ENV: development
+      AEGIS_AUTH_MODE: local
+      AEGIS_API_TOKEN: ci-test-token
+      GOOGLE_API_KEY: ci-placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements-phase1.txt
+            requirements-full.txt
+            requirements-dev.txt
+      - name: Install CPU-only PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Install application and test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run backend regression and isolation tests
+        run: python -m pytest -q

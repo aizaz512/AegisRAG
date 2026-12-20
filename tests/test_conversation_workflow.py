@@ -324,7 +324,7 @@ def test_public_chat_restores_thread_and_returns_conversation_id(
     assert "conversation_history" not in fake_graph.initial_state
 
     assert fake_graph.config["configurable"]["thread_id"] == (
-        "persistent-thread-123"
+        "local-development:persistent-thread-123"
     )
 
     assert result["conversation_id"] == (
