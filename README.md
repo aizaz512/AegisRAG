@@ -18,7 +18,8 @@ It is designed to answer questions from technical documents and study materials 
 - Text extraction, chunking, and metadata preservation.
 - Persistent local ChromaDB storage.
 - Upload validation, supported-file checks, and safe filename handling.
-- Bearer-token protection for application endpoints that access documents or run retrieval/generation.
+- Local shared-token authentication for developer use and Supabase Auth identity for deployed users.
+- Per-user ownership metadata, RLS-backed document/conversation registry, and tenant-filtered vector/lexical retrieval.
 
 ### Retrieval engineering
 
@@ -88,7 +89,7 @@ flowchart TD
     CV -->|Correction needed| RETRY[Bounded Retry]
     RETRY --> GEM
     CV -->|Insufficient evidence| ABSTAIN[Abstention]
-    LG <--> DB[(SQLite Checkpoints)]
+    LG <--> DB[(PostgreSQL / SQLite Checkpoints)]
 ```
 
 ## Technology stack
@@ -105,7 +106,9 @@ flowchart TD
 | Google Gen AI SDK / Gemini | Hosted LLM generation and verification calls |
 | LangChain components | Document, embedding, and retrieval integrations |
 | LangGraph | Stateful workflow orchestration |
-| SQLite | Conversation checkpoint persistence |
+| PostgreSQL + LangGraph PostgresSaver | Production conversation checkpoint persistence |
+| SQLite | Local-development conversation checkpoint persistence |
+| Supabase Auth + RLS | Student identity and metadata ownership |
 | Pytest | Automated tests |
 
 ---
@@ -204,7 +207,7 @@ python -m pip install --upgrade pip
 python -m pip install -r .\requirements-dev.txt
 ```
 
-`requirements-dev.txt` includes `requirements-full.txt` and the pinned pytest dependency. `requirements-full.txt` includes `requirements-phase1.txt`, `google-genai`, LangGraph, and SQLite checkpoint persistence.
+`requirements-dev.txt` includes `requirements-full.txt` and the pinned pytest dependency. `requirements-full.txt` includes `requirements-phase1.txt`, `google-genai`, LangGraph, SQLite for local checkpointing, and the PostgreSQL LangGraph checkpointer for production.
 
 Create your local environment file:
 
@@ -212,7 +215,7 @@ Create your local environment file:
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and replace the placeholder Google API key with your own key. Set a private `AEGIS_API_TOKEN` value before using protected endpoints. Never commit `.env`, API keys, or bearer tokens to GitHub.
+Edit `.env` and replace the placeholder Google API key with your own key. For local development, set a private `AEGIS_API_TOKEN` value and keep `AEGIS_AUTH_MODE=local`. For production, use `AEGIS_AUTH_MODE=supabase` with the AegisRAG project URL and publishable key, plus a TLS-enabled `DATABASE_URL` on the API server. Never commit `.env`, database passwords, Gemini keys, or bearer tokens to GitHub.
 
 ### Environment variables
 
@@ -224,7 +227,11 @@ The main application settings include:
 | `GEMINI_MODEL` | Gemini model name | `gemini-3.5-flash-lite` in `.env.example` |
 | `GEMINI_TEMPERATURE` | Generation temperature | `0.2` |
 | `GEMINI_MAX_OUTPUT_TOKENS` | Maximum generated tokens | `2048` |
-| `AEGIS_API_TOKEN` | Shared API bearer token | Set a private value |
+| `AEGIS_AUTH_MODE` | `local` for developer token or `supabase` for user sessions | `local` |
+| `AEGIS_API_TOKEN` | Local-only shared bearer token | Set a private value for local mode |
+| `SUPABASE_URL` | AegisRAG Auth/Data API URL | Set for Supabase mode |
+| `SUPABASE_PUBLISHABLE_KEY` | Public frontend/API key | Set for Supabase mode |
+| `DATABASE_URL` | TLS PostgreSQL pooler URL | Required in production; secret |
 | `AEGIS_EMBEDDING_MODEL` | Hugging Face embedding model | `sentence-transformers/all-MiniLM-L6-v2` |
 | `AEGIS_CHUNK_OVERLAP` | Chunk overlap | `120` |
 | `AEGIS_TOP_K` | Retrieval result count | `5` |
@@ -250,12 +257,12 @@ Open these local URLs:
 | Swagger documentation | http://127.0.0.1:8000/docs |
 | API root | http://127.0.0.1:8000/ |
 
-The root and health endpoints are public. Document and query endpoints are protected by the configured Bearer token. Use the **Authorize** control in Swagger UI to supply the token when trying protected endpoints.
+The root and health endpoints are public. Protected routes use the local Bearer token in local mode, or the signed Supabase user access token in production. Use the **Authorize** control in Swagger UI with the relevant token when trying protected endpoints.
 
 ## Typical document workflow
 
 1. Open `http://127.0.0.1:8000/docs`.
-2. Authorize with the configured Bearer token.
+2. In local mode, authorize with the configured local Bearer token. For production, authorize with the access token from a signed-in Supabase user.
 3. Use `POST /api/v1/documents/upload` to upload a PDF, DOCX, TXT, or Markdown file.
 4. Copy the returned document identifier.
 5. Try `POST /api/v1/search`, `POST /api/v1/hybrid-search`, or `POST /api/v1/reranked-search` with a question about the uploaded document.
@@ -268,7 +275,7 @@ ChromaDB data is stored locally under `storage/chroma/`. The first embedding ope
 
 ## Run the web frontend
 
-The React + TypeScript client is in the `frontend/` directory on the frontend feature branch. It connects to the existing API; it does not run model inference in the browser.
+The React + TypeScript client is in the `frontend/` directory on this feature branch. It uses Supabase email/password sign-in and attaches the current user access token to API requests. Model inference stays on the FastAPI server.
 
 From the repository root in Windows PowerShell:
 
@@ -281,7 +288,7 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. The frontend defaults to the backend at `http://127.0.0.1:8000`. Start the FastAPI server separately as described above.
 
-Enter the shared `AEGIS_API_TOKEN` in **API settings**. The token is kept in page memory and is not stored in local storage or compiled into the JavaScript bundle. Never put the Gemini key or API token in a `VITE_*` environment variable. The local Vite origins are already included in the backend CORS allowlist. For remote deployment, configure a specific trusted frontend origin and proper authentication before exposing the service.
+The Supabase project URL and publishable key are supplied through `frontend/.env`. Sign in or create an account on the login screen. API settings are only for changing the backend URL; no shared Bearer token is entered in the browser. Never put the Gemini key, database password, or Supabase secret/service-role key in a `VITE_*` variable. For remote deployment, configure the exact frontend origin in both Supabase Auth redirects and backend CORS.
 
 Build the static frontend:
 
@@ -320,8 +327,10 @@ python -m pytest .\mcp_server\tests -q
 |---|---|---|
 | `GET` | `/` | API root |
 | `GET` | `/api/v1/health` | Health check |
+| `GET` | `/api/v1/health/ready` | Readiness check for deployment probes |
 | `POST` | `/api/v1/documents/upload` | Upload and index a document |
-| `GET` | `/api/v1/documents` | List indexed documents |
+| `GET` | `/api/v1/documents` | List the authenticated user's indexed documents |
+| `DELETE` | `/api/v1/documents/{document_id}` | Delete an owned document and its chunks |
 | `POST` | `/api/v1/search` | Dense semantic search |
 | `POST` | `/api/v1/hybrid-search` | Dense and sparse hybrid retrieval |
 | `POST` | `/api/v1/reranked-search` | Hybrid retrieval with reranking |
@@ -341,10 +350,10 @@ Run the complete test suite from the repository root:
 python -m pytest -q
 ```
 
-The latest verified result during README preparation was:
+The latest verified GitHub Actions result on the production-readiness branch was:
 
 ```text
-210 passed
+224 passed
 ```
 
 Check installed dependency consistency:

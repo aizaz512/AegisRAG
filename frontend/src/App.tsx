@@ -818,7 +818,7 @@ function Workspace({ accessToken, userEmail, onSignOut }: WorkspaceProps) {
         </div>
 
         <footer className="app-footer">
-          <span>AEGISRAG <b>v0.6.0</b></span>
+          <span>AEGISRAG <b>v0.7.0</b></span>
           <span>Document retrieval workspace</span>
           <a href="https://github.com/aizaz512/AegisRAG" target="_blank" rel="noreferrer">Repository <ArrowRight size={13} /></a>
         </footer>
