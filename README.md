@@ -353,7 +353,7 @@ python -m pytest -q
 The latest verified GitHub Actions result on the production-readiness branch was:
 
 ```text
-224 passed
+226 passed
 ```
 
 Check installed dependency consistency:
@@ -438,7 +438,7 @@ AegisRAG now has a production-oriented identity and isolation design on this bra
 | Per-user vector and lexical retrieval | Implemented on the production-readiness branch |
 | Document/conversation ownership registry with RLS | Implemented and applied to the dedicated AegisRAG Supabase project |
 | PostgreSQL LangGraph checkpoint adapter | Implemented; requires DATABASE_URL at runtime |
-| Docker single-instance profile | Implemented; persistent /data volume required |
+| Docker single-instance profile | Implemented; image build verified in GitHub Actions; persistent /data volume required |
 | Benchmark evaluation | Implemented |
 | Human-review workflow | Implemented |
 | Read-only MCP server (list/search/source excerpt) | Implemented on the feature branch; not in v0.6.0 |
