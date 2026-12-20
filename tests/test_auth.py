@@ -110,3 +110,24 @@ def test_valid_token_allows_protected_request(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["total_documents"] == 0
+
+
+
+def test_request_has_correlation_id_and_security_headers(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", "")
+    response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.headers.get("x-request-id")
+    assert response.headers.get("x-content-type-options") == "nosniff"
+    assert response.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+
+def test_request_body_content_length_limit_returns_413(client, monkeypatch):
+    monkeypatch.setattr(settings, "request_body_max_mb", 1)
+    response = client.post(
+        "/api/v1/ask",
+        content=b"",
+        headers={"Content-Length": str(2 * 1024 * 1024)},
+    )
+    assert response.status_code == 413
+    assert response.headers.get("x-request-id")

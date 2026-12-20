@@ -391,17 +391,18 @@ The benchmark scripts can make model/API calls and may take time or incur provid
 
 ## Security and known limitations
 
-AegisRAG includes shared-token API authentication and document-upload validation. It is currently a portfolio/development application, not a fully hardened production enterprise deployment.
+AegisRAG now has a production-oriented identity and isolation design on this branch, plus container and CI configuration. The deployed service still needs its private database connection, Auth redirect configuration, persistent hosting volume, and live acceptance testing before it should serve real students.
 
 - Local development retains a shared Bearer token. Production mode requires Supabase Auth and a user-specific signed access token.
 - Chroma dense retrieval, BM25 retrieval, document listing/deletion, and Graph Chat thread IDs are scoped to the verified user ID. Supabase document and conversation registries use RLS policies.
 - The first production deployment profile uses one API instance and one worker because Chroma is stored on a persistent local volume and BM25 caches are process-local. It is not a horizontal multi-replica design.
 - Production still requires a configured TLS database URL, provider-side HTTPS, exact CORS and Auth redirect allowlists, a persistent volume, rate limiting at the gateway/WAF, backup/restore drills, and live two-user isolation testing.
+- The API applies a request-body Content-Length cap, per-user rate limits, request IDs, and safe timing logs. Also set a hard request-size/rate limit at the hosting proxy because chunked requests may not send Content-Length.
 - The local stdio MCP server is a development integration and is disabled in production mode until it has authenticated, user-scoped access.
 - LLM answers can still be incorrect. Citation and coverage checks reduce some risks but do not prove every claim is true.
 - Current benchmark results are limited to the evaluated study-guide document and question set.
 - Reranking improved ranking metrics in the measured retrieval benchmark but added latency.
-- MCP integration, a dedicated React frontend, and public deployment are not included in the current delivered backend.
+- The React frontend and local stdio MCP integration are present on this feature branch. The MCP process is intentionally development-only; an authenticated remote MCP service has not been implemented. Public deployment is not yet live.
 
 ---
 
@@ -420,19 +421,21 @@ AegisRAG includes shared-token API authentication and document-upload validation
 | Gemini RAG generation | Implemented |
 | LangGraph workflows | Implemented |
 | Citation verification and abstention | Implemented |
-| SQLite conversation checkpointing | Implemented |
+| SQLite conversation checkpointing | Implemented for local development |
+| PostgreSQL LangGraph checkpoint adapter | Implemented; requires DATABASE_URL at runtime |
 | Local Bearer-token authentication | Implemented |
 | Supabase JWT authentication | Implemented on the production-readiness branch; live sign-in configuration must be tested |
 | Per-user vector and lexical retrieval | Implemented on the production-readiness branch |
 | Document/conversation ownership registry with RLS | Implemented and applied to the dedicated AegisRAG Supabase project |
 | PostgreSQL LangGraph checkpoint adapter | Implemented; requires DATABASE_URL at runtime |
-| Docker single-instance profile | Planned |
+| Docker single-instance profile | Implemented; persistent /data volume required |
 | Benchmark evaluation | Implemented |
 | Human-review workflow | Implemented |
 | Read-only MCP server (list/search/source excerpt) | Implemented on the feature branch; not in v0.6.0 |
 | React + TypeScript frontend | Implemented on `feature/aegisrag-web-frontend`; not in the v0.6.0 release |
 | Production deployment | Configuration prepared; hosting, persistent disk, credentials, and live acceptance tests remain |
-| Production monitoring and backup/restore drill | Planned |
+| Request IDs, timing logs, readiness endpoint | Implemented |
+| Production backup/restore drill | Not yet verified |
 
 ---
 

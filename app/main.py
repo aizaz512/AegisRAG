@@ -6,11 +6,13 @@ from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
+from time import perf_counter
 from typing import AsyncIterator
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.document_loader import load_and_split_document
@@ -76,14 +78,13 @@ logger = logging.getLogger("aegisrag.api")
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """
-    Manage persistent SQLite checkpoint resources.
+    Manage persistent LangGraph checkpoint resources.
 
     Startup:
-        Initialize the shared SQLite checkpointer.
+        Initialize PostgreSQL in production or SQLite for local development.
 
     Shutdown:
-        Clear the compiled conversation graph.
-        Close the SQLite connection.
+        Clear the compiled conversation graph and close the checkpoint pool/connection.
     """
 
     if settings.environment.casefold() == "production":
@@ -133,6 +134,57 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
+
+
+@app.middleware("http")
+async def request_observability_and_size_guard(request, call_next):
+    """Attach a request ID, log safe timing metadata and reject oversized bodies."""
+    supplied_id = request.headers.get("x-request-id", "").strip()
+    if supplied_id and len(supplied_id) <= 64 and all(
+        character.isalnum() or character in "-_" for character in supplied_id
+    ):
+        request_id = supplied_id
+    else:
+        request_id = str(uuid4())
+
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            request_size = int(content_length)
+        except ValueError:
+            response = JSONResponse(
+                status_code=400,
+                content={"detail": "Invalid Content-Length header."},
+            )
+            response.headers["X-Request-ID"] = request_id
+            return response
+
+        maximum_bytes = settings.request_body_max_mb * 1024 * 1024
+        if request_size < 0 or request_size > maximum_bytes:
+            response = JSONResponse(
+                status_code=413,
+                content={"detail": "Request body exceeds the configured size limit."},
+            )
+            response.headers["X-Request-ID"] = request_id
+            return response
+
+    started = perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (perf_counter() - started) * 1000
+
+    response.headers["X-Request-ID"] = request_id
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+
+    logger.info(
+        "api_request method=%s path=%s status=%s duration_ms=%.1f request_id=%s",
+        request.method,
+        request.url.path,
+        response.status_code,
+        elapsed_ms,
+        request_id,
+    )
+    return response
 
 
 # ============================================================

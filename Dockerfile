@@ -3,7 +3,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    HF_HOME=/opt/huggingface \
+    HF_HOME=/data/huggingface \
     AEGIS_CHROMA_PATH=/data/chroma \
     OMP_NUM_THREADS=2 \
     MKL_NUM_THREADS=2 \
@@ -25,8 +25,8 @@ RUN python -m pip install -r requirements-full.txt
 COPY . .
 
 RUN useradd --create-home --uid 10001 aegis && \
-    mkdir -p /data/chroma /opt/huggingface && \
-    chown -R aegis:aegis /app /data /opt/huggingface
+    mkdir -p /data/chroma /data/huggingface && \
+    chown -R aegis:aegis /app /data
 
 USER aegis
 EXPOSE 8000
