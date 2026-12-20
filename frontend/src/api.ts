@@ -157,6 +157,12 @@ export class AegisApi {
   documents() {
     return this.request<DocumentListResponse>("/api/v1/documents");
   }
+  deleteDocument(documentId: string) {
+    return this.request<{ status: string; document_id: string }>(
+      "/api/v1/documents/" + encodeURIComponent(documentId),
+      { method: "DELETE" },
+    );
+  }
   upload(file: File) {
     const data = new FormData();
     data.append("file", file);

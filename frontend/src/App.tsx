@@ -20,9 +20,13 @@ import {
   Settings2,
   ShieldCheck,
   X,
+  Trash2,
+  LogOut,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { AuthGate } from "./AuthGate";
+import { supabaseClient } from "./supabase";
 import {
   AegisApi,
   ApiError,
@@ -76,20 +80,24 @@ const PAGE_DETAILS: Record<View, { title: string; subtitle: string; eyebrow: str
 
 function getErrorText(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 401) return "Access was denied. Check the shared Bearer token in API settings.";
+    if (error.status === 401) return "Access was denied. Your session has expired. Please sign in again.";
     return error.detail;
   }
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
-function App() {
+type WorkspaceProps = {
+  accessToken: string;
+  userEmail: string;
+  onSignOut: () => void;
+};
+
+function Workspace({ accessToken, userEmail, onSignOut }: WorkspaceProps) {
   const [view, setView] = useState<View>("ask");
   const [answerMode, setAnswerMode] = useState<AnswerMode>("chat");
   const [retrievalMode, setRetrievalMode] = useState<RetrievalMode>("hybrid");
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
-  const [token, setToken] = useState("");
   const [appliedApiUrl, setAppliedApiUrl] = useState(DEFAULT_API_URL);
-  const [appliedToken, setAppliedToken] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [online, setOnline] = useState(false);
@@ -97,6 +105,7 @@ function App() {
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
   const [totalDocs, setTotalDocs] = useState<number | null>(null);
   const [loadingDocs, setLoadingDocs] = useState(false);
+  const [deletingDocument, setDeletingDocument] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [uploadResult, setUploadResult] = useState<UploadResponse | null>(null);
@@ -112,8 +121,8 @@ function App() {
   const [notice, setNotice] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const api = useMemo(() => new AegisApi(appliedApiUrl, appliedToken), [appliedApiUrl, appliedToken]);
-  const authenticated = appliedToken.trim().length > 0;
+  const api = useMemo(() => new AegisApi(appliedApiUrl, accessToken), [appliedApiUrl, accessToken]);
+  const authenticated = accessToken.trim().length > 0;
   const page = PAGE_DETAILS[view];
 
   useEffect(() => {
@@ -159,20 +168,37 @@ function App() {
     try {
       const normalizedUrl = normalizeApiBaseUrl(apiUrl);
       setApiUrl(normalizedUrl);
-      setToken(token.trim());
       setAppliedApiUrl(normalizedUrl);
-      setAppliedToken(token.trim());
       setSettingsOpen(false);
-      setNotice("API settings applied. The shared token will be sent only to this configured API server.");
+      setNotice("API connection updated. Your signed-in user session will be sent to this API.");
     } catch (error) {
       setNotice(getErrorText(error));
+    }
+  };
+
+  const removeDocument = async (documentId: string) => {
+    const target = docs.find((doc) => doc.document_id === documentId);
+    if (!target) return;
+    const confirmed = window.confirm("Delete " + target.source + " from your AegisRAG library?");
+    if (!confirmed) return;
+
+    setDeletingDocument(documentId);
+    try {
+      await api.deleteDocument(documentId);
+      setDocs((current) => current.filter((doc) => doc.document_id !== documentId));
+      setTotalDocs((current) => current === null ? null : Math.max(0, current - 1));
+      setNotice(target.source + " was deleted from your library.");
+    } catch (error) {
+      setNotice(getErrorText(error));
+    } finally {
+      setDeletingDocument(null);
     }
   };
 
   const refreshDocs = async () => {
     if (!authenticated) {
       setSettingsOpen(true);
-      setNotice("Enter the shared API Bearer token to access indexed documents.");
+      setNotice("Your session is required to access indexed documents. Please sign in again.");
       return;
     }
     setLoadingDocs(true);
@@ -204,7 +230,7 @@ function App() {
     }
     if (!authenticated) {
       setSettingsOpen(true);
-      setUploadError("Enter the shared API Bearer token before uploading.");
+      setUploadError("Your session has expired. Please sign in again before uploading.");
       return;
     }
 
@@ -226,7 +252,7 @@ function App() {
     if (value.length < 3 || asking) return;
     if (!authenticated) {
       setSettingsOpen(true);
-      setNotice("Enter the shared API Bearer token before submitting a question.");
+      setNotice("Your session has expired. Please sign in again before asking a question.");
       return;
     }
 
@@ -268,7 +294,7 @@ function App() {
     if (value.length < 3 || searching) return;
     if (!authenticated) {
       setSettingsOpen(true);
-      setSearchError("Enter the shared API Bearer token before searching.");
+      setSearchError("Your session has expired. Please sign in again before searching.");
       return;
     }
 
@@ -379,9 +405,14 @@ function App() {
               <span className="connection-indicator" />
               <span>{healthLoading ? "Connecting" : online ? "API connected" : "API disconnected"}</span>
             </div>
+            <span className="auth-user-label" title={userEmail}>{userEmail}</span>
             <button className="button button-secondary button-settings" onClick={() => setSettingsOpen((open) => !open)}>
               <Settings2 size={15} />
               <span>API settings</span>
+            </button>
+            <button className="button button-secondary sign-out-button" onClick={onSignOut}>
+              <LogOut size={14} />
+              <span>Sign out</span>
             </button>
           </div>
         </header>
@@ -398,18 +429,14 @@ function App() {
                 <X size={17} />
               </button>
             </div>
-            <div className="settings-fields">
+            <div className="settings-fields settings-fields-single">
               <label className="field">
                 <span>API base URL</span>
-                <input value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} placeholder="http://127.0.0.1:8000" />
-              </label>
-              <label className="field">
-                <span>Shared API Bearer token</span>
-                <input type="password" value={token} onChange={(event) => setToken(event.target.value)} placeholder="Enter AEGIS_API_TOKEN" autoComplete="off" />
+                <input value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} placeholder="https://your-aegisrag-api.example.com" />
               </label>
             </div>
             <div className="settings-footer">
-              <p>The token stays in page memory and is sent to the configured API server. Only connect to a server you trust. Use HTTPS for remote servers. Never enter your Gemini API key here.</p>
+              <p>Your Supabase session is attached automatically. Use HTTPS for remote APIs. Never put your Gemini key, database password or Supabase secret key in this interface.</p>
               <button className="button button-primary" onClick={applySettings}>
                 <Check size={15} /> Apply settings
               </button>
@@ -668,7 +695,7 @@ function App() {
                   <div className="empty-state">
                     <Database size={22} />
                     <h3>Connect to the document index</h3>
-                    <p>Enter the shared API Bearer token to view indexed documents.</p>
+                    <p>Sign in to view your personal document library.</p>
                     <button className="button button-primary" onClick={() => setSettingsOpen(true)}>Open API settings</button>
                   </div>
                 ) : loadingDocs ? (
@@ -682,7 +709,7 @@ function App() {
                 ) : (
                   <div className="table-scroll">
                     <table className="document-table">
-                      <thead><tr><th>DOCUMENT</th><th>PASSAGES</th><th>DOCUMENT ID</th><th>STATUS</th></tr></thead>
+                      <thead><tr><th>DOCUMENT</th><th>PASSAGES</th><th>DOCUMENT ID</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
                       <tbody>
                         {docs.map((doc) => (
                           <tr key={doc.document_id}>
@@ -690,6 +717,18 @@ function App() {
                             <td>{doc.chunk_count}</td>
                             <td><code title={doc.document_id}>{doc.document_id}</code></td>
                             <td><span className="indexed-status"><span /> Indexed</span></td>
+                            <td>
+                              <button
+                                className="icon-control document-delete-control"
+                                type="button"
+                                onClick={() => void removeDocument(doc.document_id)}
+                                disabled={deletingDocument === doc.document_id}
+                                title={"Delete " + doc.source}
+                                aria-label={"Delete " + doc.source}
+                              >
+                                {deletingDocument === doc.document_id ? <LoaderCircle size={15} className="is-spinning" /> : <Trash2 size={15} />}
+                              </button>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -788,4 +827,16 @@ function App() {
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <AuthGate>
+      {(session) => (
+        <Workspace
+          accessToken={session.access_token}
+          userEmail={session.user.email ?? "Signed-in user"}
+          onSignOut={() => { void supabaseClient?.auth.signOut(); }}
+        />
+      )}
+    </AuthGate>
+  );
+}
