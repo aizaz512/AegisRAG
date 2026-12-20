@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from functools import lru_cache
 from secrets import compare_digest
@@ -20,7 +20,9 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 bearer_scheme = HTTPBearer(auto_error=False)
 _ALLOWED_ASYMMETRIC_ALGORITHMS = {"ES256", "RS256", "EdDSA"}
-_rate_windows: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+# Protect process memory if many distinct account IDs touch the API.
+MAX_RATE_WINDOW_KEYS = 10_000
+_rate_windows: OrderedDict[tuple[str, str], deque[float]] = OrderedDict()
 _rate_lock = threading.Lock()
 
 
@@ -215,16 +217,27 @@ def _enforce_rate_limit(request: Request, user: CurrentUser) -> None:
     now = time.monotonic()
 
     with _rate_lock:
-        window = _rate_windows[key]
+        window = _rate_windows.get(key)
+        if window is None:
+            window = deque()
+            _rate_windows[key] = window
+        else:
+            _rate_windows.move_to_end(key)
+
         while window and now - window[0] >= 60:
             window.popleft()
+
         if len(window) >= limit:
             raise HTTPException(
                 status_code=429,
                 detail="Too many requests. Please retry shortly.",
                 headers={"Retry-After": "60"},
             )
+
         window.append(now)
+
+        while len(_rate_windows) > MAX_RATE_WINDOW_KEYS:
+            _rate_windows.popitem(last=False)
 
 
 def require_api_token(

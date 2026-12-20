@@ -131,3 +131,23 @@ def test_request_body_content_length_limit_returns_413(client, monkeypatch):
     )
     assert response.status_code == 413
     assert response.headers.get("x-request-id")
+
+
+def test_rate_limit_cache_is_bounded(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import security
+    from app.security import CurrentUser
+
+    monkeypatch.setattr(security, "MAX_RATE_WINDOW_KEYS", 2)
+    security._rate_windows.clear()
+    request = SimpleNamespace(url=SimpleNamespace(path="/api/v1/search"))
+
+    security._enforce_rate_limit(request, CurrentUser(id="alice"))
+    security._enforce_rate_limit(request, CurrentUser(id="bob"))
+    security._enforce_rate_limit(request, CurrentUser(id="charlie"))
+
+    assert list(security._rate_windows) == [
+        ("bob", "general"),
+        ("charlie", "general"),
+    ]
