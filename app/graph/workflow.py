@@ -46,6 +46,7 @@ DEFAULT_RECURSION_LIMIT = 16
 class RAGGraphState(TypedDict, total=False):
 
     query: str
+    owner_id: str
 
     top_k: int
     candidate_k: int
@@ -563,6 +564,7 @@ def retrieve_node(
         top_k=candidate_k,
         candidate_k=candidate_k,
         rank_constant=rank_constant,
+        owner_id=state.get("owner_id", "local-development"),
     )
 
     if not candidates:
@@ -1152,6 +1154,7 @@ def run_graph_pipeline(
     batch_size: int = DEFAULT_BATCH_SIZE,
     max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
     min_rerank_score: float = MIN_RERANK_SCORE,
+    owner_id: str = "local-development",
 ) -> dict[str, Any]:
 
     query = query.strip()
@@ -1193,6 +1196,7 @@ def run_graph_pipeline(
 
     initial_state: RAGGraphState = {
         "query": query,
+        "owner_id": owner_id,
         "top_k": top_k,
         "candidate_k": candidate_k,
         "rank_constant": rank_constant,

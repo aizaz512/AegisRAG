@@ -1,144 +1,149 @@
-
 from __future__ import annotations
 
 import os
 import sqlite3
 import threading
-
 from pathlib import Path
+from typing import Any
 
-# Restrict checkpoint deserialization to safer built-in types.
+from app.config import settings
+
 os.environ["LANGGRAPH_STRICT_MSGPACK"] = "true"
 
-from langgraph.checkpoint.sqlite import SqliteSaver
-
-
-# ============================================================
-# PATH CONFIGURATION
-# ============================================================
-
 PROJECT_DIR = Path(__file__).resolve().parents[2]
-
 STORAGE_DIR = PROJECT_DIR / "storage"
-
 DATABASE_PATH = STORAGE_DIR / "graph_checkpoints.sqlite"
 
-
-# ============================================================
-# SHARED DATABASE RESOURCES
-# ============================================================
-
-_connection: sqlite3.Connection | None = None
-
-_checkpointer: SqliteSaver | None = None
-
+_connection: Any | None = None
+_pool: Any | None = None
+_checkpointer: Any | None = None
 _initialization_lock = threading.RLock()
+_backend = "uninitialized"
 
 
-# ============================================================
-# INITIALIZATION
-# ============================================================
-
-def initialize_checkpointer() -> SqliteSaver:
-    """
-    Initialize the persistent SQLite checkpoint database.
-
-    A single connection and checkpointer are reused throughout
-    the application lifecycle.
-
-    SQLite is intended here for a lightweight, single-process
-    deployment.
-    """
-
-    global _connection, _checkpointer
+def initialize_checkpointer() -> Any:
+    """Use PostgreSQL with a connection pool in production; SQLite locally."""
+    global _connection, _pool, _checkpointer, _backend
 
     with _initialization_lock:
-
         if _checkpointer is not None:
             return _checkpointer
 
-        STORAGE_DIR.mkdir(
-            parents=True,
-            exist_ok=True,
+        if settings.database_url.strip():
+            if settings.database_sslmode not in {"require", "verify-ca", "verify-full"}:
+                raise RuntimeError("DATABASE_URL must include a valid TLS sslmode.")
+
+            pool = None
+            try:
+                from langgraph.checkpoint.postgres import PostgresSaver
+                from psycopg.rows import dict_row
+                from psycopg_pool import ConnectionPool
+
+                pool = ConnectionPool(
+                    conninfo=settings.database_url,
+                    min_size=1,
+                    max_size=5,
+                    timeout=15,
+                    kwargs={
+                        "autocommit": True,
+                        "prepare_threshold": 0,
+                        "row_factory": dict_row,
+                    },
+                    open=False,
+                )
+                pool.open(wait=True, timeout=15)
+                saver = PostgresSaver(pool)
+                saver.setup()
+
+                # Checkpoints are private server-side state, never exposed through Data API roles.
+                with pool.connection() as connection:
+                    for table in (
+                        "checkpoints",
+                        "checkpoint_blobs",
+                        "checkpoint_writes",
+                        "checkpoint_migrations",
+                    ):
+                        connection.execute(
+                            f'REVOKE ALL PRIVILEGES ON TABLE public."{table}" FROM anon, authenticated'
+                        )
+
+                _pool = pool
+                _checkpointer = saver
+                _backend = "postgres"
+                return saver
+
+            except Exception:
+                if pool is not None:
+                    pool.close()
+                raise
+
+        if settings.environment.casefold() == "production":
+            raise RuntimeError(
+                "DATABASE_URL is required in production; SQLite is development-only."
+            )
+
+        STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(
+            str(DATABASE_PATH),
+            check_same_thread=False,
+            timeout=30,
         )
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA busy_timeout=30000")
 
-        connection = None
+        from langgraph.checkpoint.sqlite import SqliteSaver
 
-        try:
-            connection = sqlite3.connect(
-                str(DATABASE_PATH),
-                check_same_thread=False,
-                timeout=30,
-            )
-
-            connection.execute(
-                "PRAGMA journal_mode=WAL"
-            )
-
-            connection.execute(
-                "PRAGMA busy_timeout=30000"
-            )
-
-            saver = SqliteSaver(connection)
-
-            _connection = connection
-            _checkpointer = saver
-
-            return saver
-
-        except Exception:
-            if connection is not None:
-                connection.close()
-
-            raise
+        saver = SqliteSaver(connection)
+        _connection = connection
+        _checkpointer = saver
+        _backend = "sqlite"
+        return saver
 
 
-# ============================================================
-# CHECKPOINTER ACCESS
-# ============================================================
-
-def get_checkpointer() -> SqliteSaver:
-    """
-    Return the shared LangGraph SQLite checkpointer.
-
-    Initializes it automatically when required.
-    """
-
+def get_checkpointer() -> Any:
     return initialize_checkpointer()
 
 
-# ============================================================
-# DATABASE INFORMATION
-# ============================================================
-
 def get_database_path() -> Path:
-    """Return the absolute SQLite database location."""
-
     return DATABASE_PATH
 
 
 def is_checkpointer_initialized() -> bool:
-    """Check whether the shared checkpointer is initialized."""
-
     with _initialization_lock:
         return _checkpointer is not None
 
 
-# ============================================================
-# CLEAN SHUTDOWN
-# ============================================================
+def get_checkpointer_backend() -> str:
+    with _initialization_lock:
+        return _backend
+
+
+def check_database_connection() -> bool:
+    with _initialization_lock:
+        if _pool is not None:
+            try:
+                with _pool.connection() as connection:
+                    row = connection.execute("SELECT 1 AS ready").fetchone()
+                    return bool(row and row["ready"] == 1)
+            except Exception:
+                return False
+        if _connection is not None:
+            try:
+                _connection.execute("SELECT 1")
+                return True
+            except sqlite3.Error:
+                return False
+        return False
+
 
 def close_checkpointer() -> None:
-    """
-    Close the shared SQLite connection safely.
-
-    Call during FastAPI application shutdown.
-    """
-    global _connection, _checkpointer
-
+    global _connection, _pool, _checkpointer, _backend
     with _initialization_lock:
+        if _pool is not None:
+            _pool.close()
         if _connection is not None:
             _connection.close()
-
         _connection = None
+        _pool = None
         _checkpointer = None
+        _backend = "uninitialized"

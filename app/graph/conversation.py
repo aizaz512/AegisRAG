@@ -37,6 +37,7 @@ class ConversationState(TypedDict, total=False):
     """State persisted between messages in one conversation."""
 
     query: str
+    owner_id: str
     contextualized_query: str
 
     conversation_history: list[dict[str, str]]
@@ -225,6 +226,7 @@ def answer_and_remember_node(
             "min_rerank_score",
             MIN_RERANK_SCORE,
         ),
+        owner_id=state.get("owner_id", "local-development"),
     )
 
     # Preserve the original user question in the public response.
@@ -345,6 +347,7 @@ def run_graph_chat(
     batch_size: int = DEFAULT_BATCH_SIZE,
     max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
     min_rerank_score: float = MIN_RERANK_SCORE,
+    owner_id: str = "local-development",
 ) -> dict[str, Any]:
     """
     Run one message in a persistent, evidence-verified conversation.
@@ -412,8 +415,12 @@ def run_graph_chat(
             "min_rerank_score must be finite."
         )
 
+    if not owner_id:
+        raise ValueError("An authenticated conversation owner is required.")
+
     initial_state: ConversationState = {
         "query": query,
+        "owner_id": owner_id,
         "top_k": top_k,
         "candidate_k": candidate_k,
         "rank_constant": rank_constant,
@@ -426,7 +433,7 @@ def run_graph_chat(
     # The checkpointer restores it automatically using thread_id.
     config = {
         "configurable": {
-            "thread_id": conversation_id,
+            "thread_id": f"{owner_id}:{conversation_id}",
         },
         "recursion_limit": CHAT_RECURSION_LIMIT,
     }
