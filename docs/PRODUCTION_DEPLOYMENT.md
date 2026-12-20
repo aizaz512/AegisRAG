@@ -101,7 +101,16 @@ Set the final frontend origin in both Supabase Auth redirect settings and the AP
 
 Older local Chroma records that were created before `owner_id` metadata was introduced are not visible to authenticated users because the retrieval filters fail closed. Re-upload those source files after signing in to build correctly owned chunks. Do not remove the old storage folder until you have confirmed that the new documents are indexed and checked.
 
-## 7. Release acceptance checklist
+## 7. Free-plan availability and recovery
+
+The AegisRAG Supabase project currently belongs to the `saizaz.com` Free organization. Project creation was quoted at $0/month; that is not a guarantee of a production service-level commitment.
+
+- Free projects can be paused after a week of low database activity. They need a restore before they can serve requests again.
+- Free projects do not include automatic downloadable database backups. Make scheduled off-site logical exports with the Supabase CLI and test restoring them, or move to a plan with automatic backups before real student data is entrusted to the service.
+- The app's Chroma vector data is stored on the API host's persistent volume. Back up that volume separately from PostgreSQL; a database backup does not contain Chroma files.
+- Before a production launch, define who checks backups, how often they run, and how a restore is tested.
+
+## 8. Release acceptance checklist
 
 - [ ] User signup, email confirmation, sign-in, sign-out, token refresh and password recovery work against the AegisRAG Supabase project.
 - [ ] Two test users can be created and independently sign in.

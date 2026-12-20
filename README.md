@@ -405,7 +405,8 @@ AegisRAG now has a production-oriented identity and isolation design on this bra
 - Local development retains a shared Bearer token. Production mode requires Supabase Auth and a user-specific signed access token.
 - Chroma dense retrieval, BM25 retrieval, document listing/deletion, and Graph Chat thread IDs are scoped to the verified user ID. Supabase document and conversation registries use RLS policies.
 - The first production deployment profile uses one API instance and one worker because Chroma is stored on a persistent local volume and BM25 caches are process-local. It is not a horizontal multi-replica design.
-- Production still requires a configured TLS database URL, provider-side HTTPS, exact CORS and Auth redirect allowlists, a persistent volume, rate limiting at the gateway/WAF, backup/restore drills, and live two-user isolation testing.
+- Production still requires a configured TLS database URL, provider-side HTTPS, exact CORS and Auth redirect allowlists, custom SMTP for student email, a persistent volume, rate limiting at the gateway/WAF, backup/restore drills, and live two-user isolation testing.
+- The connected Supabase organization is currently on its Free plan. Free projects may pause after a week of low activity and do not include automatic database backups; schedule tested off-site database exports and separate Chroma-volume backups, or upgrade before relying on this service for real student data.
 - The API applies a request-body Content-Length cap, per-user rate limits, request IDs, and safe timing logs. Also set a hard request-size/rate limit at the hosting proxy because chunked requests may not send Content-Length.
 - The local stdio MCP server is a development integration and is disabled in production mode until it has authenticated, user-scoped access.
 - LLM answers can still be incorrect. Citation and coverage checks reduce some risks but do not prove every claim is true.
