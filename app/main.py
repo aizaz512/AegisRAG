@@ -341,7 +341,7 @@ async def upload_document(
         except ValueError as exc:
             raise HTTPException(
                 status_code=400,
-                detail="The AI provider is temporarily unavailable.",
+                detail=str(exc),
             ) from exc
 
         except HTTPException:
@@ -464,7 +464,7 @@ def hybrid_semantic_search(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail="The AI provider is temporarily unavailable.",
+            detail=str(exc),
         ) from exc
 
     except Exception as exc:
@@ -545,7 +545,7 @@ def reranked_search(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail="The AI provider is temporarily unavailable.",
+            detail=str(exc),
         ) from exc
 
     except Exception as exc:
@@ -585,7 +585,7 @@ def ask_documents(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail="The AI provider is temporarily unavailable.",
+            detail=str(exc),
         ) from exc
 
     except GeminiConfigurationError as exc:
@@ -637,7 +637,7 @@ def graph_ask_documents(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail="The AI provider is temporarily unavailable.",
+            detail=str(exc),
         ) from exc
 
     except GeminiConfigurationError as exc:
@@ -700,7 +700,7 @@ def graph_chat(
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail="The AI provider is temporarily unavailable.",
+            detail=str(exc),
         ) from exc
 
     except GeminiConfigurationError as exc:

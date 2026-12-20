@@ -92,6 +92,6 @@ def test_supabase_hs256_tokens_are_verified_by_auth_server(monkeypatch, signing_
         "_verify_supabase_hs256_with_auth_server",
         lambda token: security.CurrentUser(id=user_id, access_token=token),
     )
-    token = jwt.encode({"sub": user_id}, "legacy-secret", algorithm="HS256")
+    token = jwt.encode({"sub": user_id}, "legacy-secret-that-is-at-least-thirty-two-bytes-long", algorithm="HS256")
     user = security._verify_supabase_access_token(token)
     assert user.id == user_id

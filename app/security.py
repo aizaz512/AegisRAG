@@ -166,14 +166,12 @@ def get_current_user(
 ) -> CurrentUser:
     """Authenticate a local developer token or a Supabase access token."""
 
-    if credentials is None or credentials.scheme.casefold() != "bearer":
-        raise _unauthorized()
-
-    token = credentials.credentials
     mode = settings.auth_mode.casefold()
 
     if mode == "supabase":
-        return _verify_supabase_access_token(token)
+        if credentials is None or credentials.scheme.casefold() != "bearer":
+            raise _unauthorized()
+        return _verify_supabase_access_token(credentials.credentials)
 
     if mode != "local":
         raise HTTPException(
@@ -194,11 +192,14 @@ def get_current_user(
             detail="Local API authentication is not configured.",
         )
 
+    if credentials is None or credentials.scheme.casefold() != "bearer":
+        raise _unauthorized()
+
+    token = credentials.credentials
     if not compare_digest(token.encode("utf-8"), expected_token.encode("utf-8")):
         raise _unauthorized()
 
     return CurrentUser(id="local-development", role="local")
-
 
 def _enforce_rate_limit(request: Request, user: CurrentUser) -> None:
     """Per-user in-process limit. Add a gateway/WAF limit in multi-instance deployments."""
