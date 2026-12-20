@@ -27,7 +27,7 @@ The application accepts both asymmetric Supabase JWTs (verified through the JWKS
 ## 2. Database schema
 
 Migration file:
-`supabase/migrations/20261220000100_aegisrag_owner_registry.sql`
+`supabase/migrations/20261220153618_aegisrag_owner_registry.sql`
 
 This migration has already been applied to the dedicated AegisRAG project and verified. It creates:
 
