@@ -464,8 +464,10 @@ AegisRAG demonstrates practical AI Engineering beyond a basic chatbot:
 **The goal is not simply to generate answers. It is to build a system that retrieves evidence, measures quality, exposes uncertainty, and makes its limitations visible.**
 
 
-## $0/month student pilot deployment
 
-The production-readiness branch includes a no-cost pilot deployment profile using Oracle Cloud Always Free for the persistent Python/Chroma API, Cloudflare Pages Free for the React frontend, the existing Supabase Free project for identity/metadata/checkpoints, and Gemini Free for answer generation.
 
-Read [docs/FREE_TIER_DEPLOYMENT.md](docs/FREE_TIER_DEPLOYMENT.md) before deploying. This is a limited single-VM pilot, not an unlimited or high-availability university-wide production guarantee. Gemini Free-tier content may be used to improve Google's products, and Supabase Free projects have quotas and no automatic backup guarantees. Do not upload confidential student data without institutional approval.
+## Cardless student pilot
+
+The recommended $0 deployment route for users without a credit/debit card is ngrok Free + the existing Windows laptop as the API host, Cloudflare Pages Free for the frontend, and the existing Supabase Free project for identity and conversation metadata.
+
+Follow [docs/CARDLESS_PILOT_DEPLOYMENT.md](docs/CARDLESS_PILOT_DEPLOYMENT.md). This route preserves ChromaDB on the laptop's persistent D: drive and does not require a cloud VM. It supports a small supervised pilot only while the laptop and ngrok agent remain online; it is not an always-on university-wide production service.
