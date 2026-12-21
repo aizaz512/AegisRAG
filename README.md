@@ -462,3 +462,10 @@ AegisRAG demonstrates practical AI Engineering beyond a basic chatbot:
 - Performance measurement and engineering trade-offs.
 
 **The goal is not simply to generate answers. It is to build a system that retrieves evidence, measures quality, exposes uncertainty, and makes its limitations visible.**
+
+
+## $0/month student pilot deployment
+
+The production-readiness branch includes a no-cost pilot deployment profile using Oracle Cloud Always Free for the persistent Python/Chroma API, Cloudflare Pages Free for the React frontend, the existing Supabase Free project for identity/metadata/checkpoints, and Gemini Free for answer generation.
+
+Read [docs/FREE_TIER_DEPLOYMENT.md](docs/FREE_TIER_DEPLOYMENT.md) before deploying. This is a limited single-VM pilot, not an unlimited or high-availability university-wide production guarantee. Gemini Free-tier content may be used to improve Google's products, and Supabase Free projects have quotas and no automatic backup guarantees. Do not upload confidential student data without institutional approval.
