@@ -11,7 +11,7 @@
 | Web frontend | Cloudflare Pages Free | Hosts the built React/Vite static files | Static asset requests are free; Pages Free currently allows 500 builds/month and one concurrent build. |
 | Login and application metadata | Existing AegisRAG Supabase Free project | Google OAuth, PostgreSQL ownership registry, LangGraph checkpoints | Free database/storage/egress quotas; projects can pause after a week of low activity; automatic backups are not included. |
 | Python API and vector storage | Oracle Cloud Infrastructure Always Free Ampere A1 VM | Runs the Docker API, CPU embeddings, ChromaDB and Caddy HTTPS proxy | Up to 2 OCPUs and 12 GB RAM in the home region; 200 GB total Always Free block storage. Idle instances can be reclaimed. |
-| Answer generation | Google AI Studio Gemini Free tier | Generates grounded answers from retrieved passages | Model-specific quotas are shared by the API project, can change, and are not guaranteed. Free-tier content may be used to improve Google's products. |
+| Answer generation | Google AI Studio Gemini Free tier | Generates grounded answers from retrieved passages | Model-specific quotas are shared by the API project, can change, and are not guaranteed. Google does not guarantee Free Tier access for every AI Studio project/account; check the live rate-limit dashboard before opening sign-up. Free-tier content may be used to improve Google's products. |
 
 Sources and current limits:
 - Oracle Always Free resources: https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm
@@ -25,7 +25,7 @@ Sources and current limits:
 
 1. Keep the Oracle tenancy on the Free Tier. Select only resources explicitly marked **Always Free Eligible**.
 2. Do not upgrade the Oracle account to Pay As You Go. Do not create trial-only resources.
-3. Do not attach a billing account to the Google AI Studio project. The API should return a quota error rather than incur paid usage after the free quota is reached.
+3. Do not attach a billing account to the Google AI Studio project. The API should return a quota error rather than incur paid usage after the free quota is reached. Some accounts/projects may not be eligible for Free Tier access at all; if AI Studio shows that Free Tier is unavailable, leave billing disabled and do not launch model-backed public access until an eligible zero-cost option is available.
 4. Keep Supabase on Free.
 5. Do not add Workers/Pages Functions, paid custom domains, paid email services, or paid add-ons for this deployment.
 6. Before creating any cloud resource, check the console's displayed estimate. If it shows a non-zero recurring charge or the resource is not clearly labelled free, stop and do not create it.
@@ -74,7 +74,7 @@ Only the API VM stores the Gemini key and database connection password. The brow
    - Memory: `12 GB`
    - Image: Ubuntu Server 24.04 ARM64 (or the current Ubuntu ARM64 image marked Always Free Eligible)
    - Boot volume: use the default 50 GB if it is shown as Always Free
-   - Assign a public IPv4 address only if the console confirms the complete VM/network configuration remains $0.00.
+   - Assign a public IPv4 address only if the console confirms the complete VM/network configuration remains $0.00. Oracle's published A1 allowance is 1,500 OCPU-hours and 9,000 GB-hours per month (equivalent to 2 OCPUs and 12 GB continuously); the VM must stay within both quotas.
 4. Create or select a public subnet with an internet gateway. In the security list/network security group, allow:
    - TCP 22 from **your own current public IP only**.
    - TCP 80 from `0.0.0.0/0` for HTTP-to-HTTPS redirect and certificate validation.
@@ -83,7 +83,7 @@ Only the API VM stores the Gemini key and database connection password. The brow
 5. Download the SSH private key and keep it private. Do not upload it to GitHub or send it in this chat.
 6. If Oracle shows an out-of-capacity error, wait and retry in another availability domain in the same home region. Do not upgrade the account to bypass capacity.
 
-**Oracle idle-resource warning:** Oracle may reclaim an Always Free compute instance if, across a 7-day period, CPU 95th-percentile utilization is below 20%, network utilization is below 20%, and (for A1) memory utilization is below 20%. A single VM also has no high-availability guarantee. This is another reason this profile is only suitable for a pilot.
+**Oracle idle-resource warning:** Oracle may reclaim an Always Free compute instance if, across a 7-day period, CPU 95th-percentile utilization is below 20%, network utilization is below 20%, and (for A1) memory utilization is below 20%. Do not generate artificial traffic to defeat reclamation. A single VM also has no high-availability guarantee. This is another reason this profile is only suitable for a pilot.
 
 ## 4. Give the API a free HTTPS hostname
 
