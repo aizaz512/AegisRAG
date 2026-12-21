@@ -65,7 +65,7 @@ from app.metadata_store import (
     upsert_document,
 )
 from app.security import CurrentUser, require_api_token
-from app.vector_store import get_vector_store
+from app.vector_store import get_collection_count, get_vector_store
 
 
 logger = logging.getLogger("aegisrag.api")
@@ -269,14 +269,47 @@ async def upload_document(
             )
 
         try:
+            document_id = hashlib.sha256(
+                user.id.encode("utf-8") + b"\0" + content
+            ).hexdigest()[:24]
+
+            # Production uploads are checked against the authenticated student's
+            # existing registry before expensive parsing and embedding work.
+            student_documents: list[dict] | None = None
+            existing_document: dict | None = None
+            if user.access_token:
+                try:
+                    student_documents = read_document_list(user)
+                except MetadataStoreError as exc:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Your document library is temporarily unavailable. Please retry.",
+                    ) from exc
+
+                existing_document = next(
+                    (
+                        row for row in student_documents
+                        if row.get("document_id") == document_id
+                    ),
+                    None,
+                )
+                if (
+                    existing_document is None
+                    and len(student_documents) >= settings.max_documents_per_user
+                ):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"Your library is limited to "
+                            f"{settings.max_documents_per_user} documents in this free pilot. "
+                            "Delete an existing document before uploading another."
+                        ),
+                    )
+
             chunks, pages_read = load_and_split_document(
                 filename,
                 content,
             )
-
-            document_id = hashlib.sha256(
-                user.id.encode("utf-8") + b"\0" + content
-            ).hexdigest()[:24]
             uploaded_at = datetime.now(timezone.utc).isoformat()
 
             for chunk in chunks:
@@ -289,6 +322,55 @@ async def upload_document(
                 )
 
             store = get_vector_store()
+
+            if student_documents is not None:
+                try:
+                    existing_chunk_count = int(
+                        (existing_document or {}).get("chunk_count") or 0
+                    )
+                    current_user_chunk_count = sum(
+                        int(row.get("chunk_count") or 0)
+                        for row in student_documents
+                    )
+                    projected_user_chunks = (
+                        current_user_chunk_count - existing_chunk_count + len(chunks)
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Your document usage could not be checked. Please retry.",
+                    ) from exc
+
+                if projected_user_chunks > settings.max_chunks_per_user:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            f"Your library is limited to {settings.max_chunks_per_user} "
+                            "indexed text chunks in this free pilot. Delete documents "
+                            "before adding more content."
+                        ),
+                    )
+
+                try:
+                    current_global_chunks = get_collection_count()
+                except Exception as exc:
+                    logger.exception("Could not determine the shared vector-store usage.")
+                    raise HTTPException(
+                        status_code=503,
+                        detail="Document storage capacity is temporarily unavailable.",
+                    ) from exc
+
+                projected_global_chunks = (
+                    current_global_chunks - existing_chunk_count + len(chunks)
+                )
+                if projected_global_chunks > settings.max_global_chunks:
+                    raise HTTPException(
+                        status_code=507,
+                        detail=(
+                            "The shared free-pilot document capacity has been reached. "
+                            "Please try again later or contact the administrator."
+                        ),
+                    )
 
             # Replace only the same user's previous copy of this document.
             owner_filter = {"$and": [{"owner_id": user.id}, {"document_id": document_id}]}
