@@ -1,0 +1,68 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aegisrag-api
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env.production
+    expose:
+      - "8000"
+    volumes:
+      - aegisrag_data:/data
+    cpus: "1.75"
+    mem_limit: 10g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=6).read()"
+      interval: 30s
+      timeout: 8s
+      start_period: 240s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: aegisrag-caddy
+    restart: unless-stopped
+    environment:
+      AEGIS_API_HOST: ${AEGIS_API_HOST:?Create a root .env file and set AEGIS_API_HOST}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+volumes:
+  aegisrag_data:
+    name: aegisrag_data
+  caddy_data:
+    name: aegisrag_caddy_data
+  caddy_config:
+    name: aegisrag_caddy_config
