@@ -165,6 +165,9 @@ AEGIS_CORS_ORIGINS=https://YOUR_CLOUDFLARE_PAGES_PROJECT.pages.dev
 AEGIS_CHROMA_PATH=/data/chroma
 AEGIS_MAX_UPLOAD_MB=20
 AEGIS_REQUEST_BODY_MAX_MB=22
+AEGIS_MAX_DOCUMENTS_PER_USER=10
+AEGIS_MAX_CHUNKS_PER_USER=2000
+AEGIS_MAX_GLOBAL_CHUNKS=20000
 AEGIS_RATE_LIMIT_PER_MINUTE=5
 GOOGLE_API_KEY=YOUR_GEMINI_FREE_TIER_KEY
 GEMINI_MODEL=gemini-3.5-flash-lite
@@ -291,7 +294,7 @@ Never keep the only backup on the same VM as the live database/vector data. Do n
 
 - No uptime SLA, automatic failover, multi-region service or guaranteed capacity.
 - No unlimited student concurrency. The API is one CPU VM and Google Gemini quotas are shared across all students using the same key/project.
-- No unlimited document storage. The Supabase Free database and the VM's available disk have fixed quotas.
+- Document uploads are capped by default at 10 documents and 2,000 chunks per student, plus 20,000 chunks across the shared Chroma collection. These guardrails are configurable; they do not replace monitoring, backups or capacity testing.
 - No automatic Supabase database backups on the Free plan.
 - No confidentiality guarantee for content sent through Gemini Free tier; Google's current pricing/terms say Free-tier content may be used to improve products.
 - No compliance approval for student personal information or confidential institutional documents.
