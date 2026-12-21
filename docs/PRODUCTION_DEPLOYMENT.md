@@ -2,34 +2,35 @@
 
 ## Services and responsibility
 
-- **React + Vite:** login/signup, session refresh, document workspace and retrieval UI.
-- **Supabase Auth:** email/password identity and signed access tokens.
-- **FastAPI:** verifies user identity and attaches the authenticated user's immutable ID to every protected operation.
+- **React + Vite:** student workspace and sign-in.
+- **Supabase Auth:** verifies the student's identity and issues signed access tokens.
+- **FastAPI:** validates user identity and attaches the verified user ID to each protected operation.
 - **Supabase PostgreSQL:** document/conversation ownership registry and LangGraph checkpoint persistence.
-- **Chroma:** embedding storage on a persistent disk; all API retrieval queries include owner filters.
+- **Chroma:** vector storage on the API VM's persistent Docker volume; retrieval always applies owner filters.
 - **BM25:** in-process lexical indexes kept separately per owner.
 - **Gemini:** hosted answer generation; the API key is server-only.
 
 Project ref: `zapwnwhpxvcqjfofiwlw` (Mumbai, `ap-south-1`).
 
+**Free deployment profile:** see [FREE_TIER_DEPLOYMENT.md](./FREE_TIER_DEPLOYMENT.md) for the $0/month pilot using Oracle Cloud Always Free, Cloudflare Pages Free, Supabase Free and Google AI Studio Gemini Free. It includes Google OAuth mode so a custom SMTP provider is not required.
+
 ## 1. Supabase dashboard settings
 
 1. Open the dedicated AegisRAG project. Do not use the LearnSpaceAI project.
-2. In Authentication > Providers, enable Email.
-3. Choose the email-confirmation policy you want for student signups. With confirmation enabled, users must click the email link before they can sign in.
-4. Set the Site URL to your frontend's final HTTPS origin.
-5. Add Auth redirect URLs for the final frontend origin and local development (for example, `http://localhost:5173/**` and `http://127.0.0.1:5173/**`). Keep the list exact and minimal.
-6. In Project Settings > Database, set a strong database password. Do not put it in GitHub or paste it into chat.
-7. From the Connect panel, copy the **session pooler** connection string for your region and include `sslmode=require`. Put it into your hosting provider's secret manager as `DATABASE_URL`.
+2. For the no-cost public pilot, configure **Google OAuth** in Authentication > Providers. The frontend supports this with `VITE_AUTH_GOOGLE_ONLY=true`.
+3. Configure the Google OAuth Client ID/Secret in Supabase and add the Supabase callback URL to Google's Authorized redirect URIs. Follow [Supabase's Google provider guide](https://supabase.com/docs/guides/auth/social-login/auth-google).
+4. Set the Supabase Site URL to the frontend's final HTTPS origin and add only the exact production/local redirect URLs.
+5. In Project Settings > Database, set a strong database password. Do not put it in GitHub or paste it into chat.
+6. From the Connect panel, copy the **session pooler** connection string for the region and include `sslmode=require`. Put it into the API host's private `DATABASE_URL` environment variable.
 
-The application accepts both asymmetric Supabase JWTs (verified through the JWKS endpoint) and legacy HS256 access tokens (verified online through Supabase Auth's `/auth/v1/user` endpoint). Do not enable custom JWT secrets outside the project's signing configuration.
+The application accepts asymmetric Supabase JWTs (verified through JWKS) and legacy HS256 access tokens (verified online through Supabase Auth's `/auth/v1/user`). Do not enable custom JWT secrets outside the project's signing configuration.
 
 ## 2. Database schema
 
 Migration file:
 `supabase/migrations/20261220153618_aegisrag_owner_registry.sql`
 
-This migration has already been applied to the dedicated AegisRAG project and verified. It creates:
+This migration has been applied to the dedicated AegisRAG project and verified. It creates:
 
 - `public.aegis_documents`
 - `public.aegis_conversations`
@@ -38,7 +39,7 @@ Both tables have RLS enabled. Policies restrict rows to `auth.uid() = owner_id`.
 
 ## 3. Production API environment
 
-Set the values from `.env.production.example` in the host's environment/secret settings:
+Set these values through the VM's private `.env.production` file:
 
 - `AEGIS_ENV=production`
 - `AEGIS_AUTH_MODE=supabase`
@@ -46,19 +47,21 @@ Set the values from `.env.production.example` in the host's environment/secret s
 - `SUPABASE_PUBLISHABLE_KEY`
 - `DATABASE_URL` (TLS session-pooler string; secret)
 - `AEGIS_CORS_ORIGINS` (exact frontend HTTPS origin; no wildcard)
-- `GOOGLE_API_KEY` (secret)
+- `GOOGLE_API_KEY` (secret; use a Gemini Free-tier key without billing for the no-cost pilot)
 - `AEGIS_CHROMA_PATH=/data/chroma`
 
-Never put the database password, Gemini key, or Supabase secret/service-role key into a `VITE_*` variable. The browser needs only the Supabase URL and publishable key.
+Never put the database password, Gemini key, or Supabase secret/service-role key into a `VITE_*` variable. The browser needs only the Supabase URL, publishable key and API URL.
 
 ## 4. Build and run the API container
 
 Build:
+
 ```bash
 docker build -t aegisrag-api .
 ```
 
 Run locally after creating a private `.env.production` file:
+
 ```bash
 docker volume create aegisrag-data
 docker run --rm -p 8000:8000 --env-file .env.production --mount type=volume,source=aegisrag-data,target=/data aegisrag-api
@@ -66,54 +69,42 @@ docker run --rm -p 8000:8000 --env-file .env.production --mount type=volume,sour
 
 The app uses `/api/v1/health/ready` as its readiness endpoint. The first startup can take time because the embedding model and Cross-Encoder may need to download.
 
-### Hosting requirements
-
-For Render, Fly.io, Railway or a VM:
-
-- Use the repository root Dockerfile.
-- Provide a persistent volume mounted at `/data`.
-- Set the environment variables above through the provider's secret manager.
-- Enable HTTPS.
-- Set a single API instance and one Uvicorn worker for this first release. Chroma and the BM25 cache are local to that instance.
-- Set the health/readiness path to `/api/v1/health/ready`.
-- Configure provider-side request/body limits and rate limits in addition to the API's per-user limiter.
-- Do not horizontally scale this version. Move vectors to shared Qdrant Cloud or pgvector and lexical search/cache to shared infrastructure before adding replicas.
+For the no-cost public pilot, use `docker-compose.oci.yml` and `Caddyfile`. The API is not exposed directly; Caddy handles HTTPS on ports 80/443. Keep one API instance and one Uvicorn worker because Chroma and the BM25 cache are local to that instance.
 
 ## 5. Deploy the frontend
 
-Set these public Vite variables in the frontend deployment:
+The free static deployment uses Cloudflare Pages:
 
-```text
-VITE_API_BASE_URL=https://YOUR_API_DOMAIN
-VITE_SUPABASE_URL=https://zapwnwhpxvcqjfofiwlw.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_p3klGCZTW52Z4iNpRAf5Gg_doSNAVWU
-```
+- Root directory: `frontend`
+- Build command: `npm run build`
+- Build output directory: `dist`
+- Node.js: 24
 
-Build from `frontend/` with Node 24:
-```bash
-npm install
-npm run build
-```
+Configure the public Vite values in the Pages project:
 
-Set the final frontend origin in both Supabase Auth redirect settings and the API's `AEGIS_CORS_ORIGINS`.
+- `VITE_API_BASE_URL=https://YOUR_API_HOST`
+- `VITE_SUPABASE_URL=https://zapwnwhpxvcqjfofiwlw.supabase.co`
+- `VITE_SUPABASE_PUBLISHABLE_KEY=...`
+- `VITE_AUTH_GOOGLE_ONLY=true`
+
+The Google-only mode is designed for the free public pilot, avoiding dependence on Supabase's restricted default email sender. If you choose email/password authentication instead, a properly configured custom SMTP provider is required for confirmation and password recovery.
 
 ## 6. Important data migration note
 
-Older local Chroma records that were created before `owner_id` metadata was introduced are not visible to authenticated users because the retrieval filters fail closed. Re-upload those source files after signing in to build correctly owned chunks. Do not remove the old storage folder until you have confirmed that the new documents are indexed and checked.
+Older local Chroma records that were created before `owner_id` metadata was introduced are not visible to authenticated users because retrieval filters fail closed. Re-upload those source files after signing in to build correctly owned chunks. Do not remove the old storage folder until you have confirmed that the new documents are indexed and checked.
 
 ## 7. Free-plan availability and recovery
 
-The AegisRAG Supabase project currently belongs to the `saizaz.com` Free organization. Project creation was quoted at $0/month; that is not a guarantee of a production service-level commitment.
+The dedicated AegisRAG Supabase project is on the Free plan. It has fixed database, storage, egress and usage quotas; projects can be paused after a period of low activity, and the Free plan does not provide paid-plan automatic backup guarantees. Keep tested off-site PostgreSQL exports and separate Chroma-volume backups. Check the current [Supabase pricing and usage limits](https://supabase.com/pricing) before inviting students.
 
-- Free projects can be paused after a week of low database activity. They need a restore before they can serve requests again.
-- Free projects do not include automatic downloadable database backups. Make scheduled off-site logical exports with the Supabase CLI and test restoring them, or move to a plan with automatic backups before real student data is entrusted to the service.
-- The app's Chroma vector data is stored on the API host's persistent volume. Back up that volume separately from PostgreSQL; a database backup does not contain Chroma files.
-- Before a production launch, define who checks backups, how often they run, and how a restore is tested.
+Oracle Always Free compute is quota- and capacity-limited. Oracle may reclaim idle Always Free VMs when its documented 7-day CPU/network/memory conditions are met. The service has no high-availability SLA on the single-VM pilot profile. Read the [Oracle Always Free resource rules](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm).
+
+Gemini Free is a developer tier, not a privacy-preserving enterprise service. Google's current pricing page states that Free-tier content may be used to improve Google products. Do not process confidential student records or unpublished institutional material through this tier without documented approval. Free model quotas are variable and shared at the Google AI Studio project level.
 
 ## 8. Release acceptance checklist
 
-- [ ] User signup, email confirmation, sign-in, sign-out, token refresh and password recovery work against the AegisRAG Supabase project.
-- [ ] Two test users can be created and independently sign in.
+- [ ] Google OAuth sign-in, sign-out and session refresh work against the AegisRAG Supabase project.
+- [ ] Two test users can independently sign in.
 - [ ] User A cannot list, search, retrieve, delete or continue User B's documents/conversations.
 - [ ] Uploading identical content as two users creates separate owner-scoped records.
 - [ ] PostgresSaver starts using the TLS pooler URL and graph conversations survive API restarts.
@@ -121,8 +112,8 @@ The AegisRAG Supabase project currently belongs to the `saizaz.com` Free organiz
 - [ ] Full backend test suite and frontend build pass in CI.
 - [ ] Verify provider logs, rate limits, file-size limits, model/provider failure handling and readiness.
 - [ ] Test database backup and restore from a real backup.
-- [ ] Run a 5–10 student pilot and collect usability feedback before general access.
+- [ ] Run a controlled 5–10 student pilot and concurrent-load test before general access.
 
 ## Known boundary
 
-The feature branch contains the code, schema and deployment recipe, but there is not yet a live API/frontend deployment or evidence from a two-user acceptance test. This is a single-instance production candidate, not a horizontally scalable multi-replica system. The local stdio MCP server is intentionally disabled when `AEGIS_ENV=production`; authenticated remote MCP is not configured.
+The feature branch contains the application code, schema and deployment recipe, but there is not yet a live API/frontend deployment or evidence from a two-user live acceptance test. The free VM profile is single-instance; it is not a horizontally scalable or high-availability service. The local stdio MCP server is intentionally disabled in `AEGIS_ENV=production`; authenticated remote MCP is not configured.
