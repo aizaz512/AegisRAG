@@ -175,6 +175,9 @@ The standard Supabase email sender has restrictive delivery limits and is not su
 4. In Supabase Dashboard > Authentication > Providers > Google, enable Google and copy the callback URL shown there.
 5. In Google Cloud Console, add that exact Supabase callback URL under **Authorized redirect URIs**.
 6. Copy the Google OAuth Client ID and Client Secret into the Supabase Google provider settings. Keep the Client Secret private.
+
+**Important for public student access:** in Google Cloud Console > Google Auth Platform > Audience, set the External app's publishing status to **In production** before opening sign-up. Google's Testing status is limited to 100 listed test users. This app should request only the basic identity scopes `openid`, `email` and `profile`; it must not request Gmail, Drive or other sensitive scopes. Google says basic identity-only apps do not need sensitive/restricted-scope verification, but brand verification is needed to display your chosen app name/logo and requires ownership verification of the domains used. Without an owned domain, do not claim brand verification; the sign-in consent screen may show limited/unverified branding. See Google's [app audience](https://support.google.com/cloud/answer/15549945) and [OAuth app state](https://developers.google.com/identity/protocols/oauth2/production-readiness/overview) guidance.
+
 7. In Supabase Authentication > URL Configuration:
    - Site URL: `https://YOUR_CLOUDFLARE_PAGES_PROJECT.pages.dev`
    - Redirect allowlist: add the exact production Pages URL and local development URL only.
