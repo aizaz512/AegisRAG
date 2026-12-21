@@ -87,7 +87,7 @@ Only the API VM stores the Gemini key and database connection password. The brow
    - Memory: `12 GB`
    - Image: Ubuntu Server 24.04 ARM64 (or the current Ubuntu ARM64 image marked Always Free Eligible)
    - Boot volume: use the default 50 GB if it is shown as Always Free
-   - Assign a public IPv4 address only if the console confirms the complete VM/network configuration remains $0.00. Oracle's published A1 allowance is 1,500 OCPU-hours and 9,000 GB-hours per month (equivalent to 2 OCPUs and 12 GB continuously); the VM must stay within both quotas.
+   - Assign a public IPv4 address only if the console confirms the complete VM/network configuration remains $0.00. If a public IP is not explicitly free or the price is unclear, stop before creating it; do not accept a non-zero estimate. Oracle includes one 10 Mbps Always Free Flexible Load Balancer for eligible tenancies, but its public entry-point setup needs a separate configuration rather than assuming the VM IP is free. Oracle's published A1 allowance is 1,500 OCPU-hours and 9,000 GB-hours per month (equivalent to 2 OCPUs and 12 GB continuously); the VM must stay within both quotas.
 4. Create or select a public subnet with an internet gateway. In the security list/network security group, allow:
    - TCP 22 from **your own current public IP only**.
    - TCP 80 from `0.0.0.0/0` for HTTP-to-HTTPS redirect and certificate validation.
