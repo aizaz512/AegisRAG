@@ -361,7 +361,7 @@ async def upload_document(
                     ) from exc
 
                 projected_global_chunks = (
-                    current_global_chunks - existing_chunk_count + len(chunks)
+                    max(0, current_global_chunks - existing_chunk_count) + len(chunks)
                 )
                 if projected_global_chunks > settings.max_global_chunks:
                     raise HTTPException(
