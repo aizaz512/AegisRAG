@@ -98,7 +98,7 @@ A purchased domain is not needed for the pilot.
    ```
 5. In the project root on the VM, create a private `.env` file for Docker Compose interpolation:
    ```bash
-   printf 'AEGIS_API_HOST=aegisrag-api.duckdns.org\\nCADDY_ACME_EMAIL=YOUR_EMAIL_ADDRESS\\n' > .env
+   printf 'AEGIS_API_HOST=aegisrag-api.duckdns.org\nCADDY_ACME_EMAIL=YOUR_EMAIL_ADDRESS\n' > .env
    chmod 600 .env
    ```
    Replace the sample hostname and email. Do not commit this file.
@@ -110,7 +110,7 @@ Caddy obtains and renews the TLS certificate automatically. This requires the Du
 Connect from Windows PowerShell (replace the VM address and key path):
 
 ```powershell
-ssh -i "$env:USERPROFILE\\.ssh\\aegisrag-oci.key" ubuntu@YOUR_VM_PUBLIC_IP
+ssh -i "$env:USERPROFILE\.ssh\aegisrag-oci.key" ubuntu@YOUR_VM_PUBLIC_IP
 ```
 
 On the Ubuntu VM:
