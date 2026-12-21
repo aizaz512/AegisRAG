@@ -49,6 +49,15 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=800, validation_alias="AEGIS_CHUNK_SIZE", ge=100, le=4000)
     chunk_overlap: int = Field(default=120, validation_alias="AEGIS_CHUNK_OVERLAP", ge=0, le=1000)
     max_upload_mb: int = Field(default=20, validation_alias="AEGIS_MAX_UPLOAD_MB", ge=1, le=100)
+    max_documents_per_user: int = Field(
+        default=10, validation_alias="AEGIS_MAX_DOCUMENTS_PER_USER", ge=1, le=100
+    )
+    max_chunks_per_user: int = Field(
+        default=2000, validation_alias="AEGIS_MAX_CHUNKS_PER_USER", ge=1, le=100000
+    )
+    max_global_chunks: int = Field(
+        default=20000, validation_alias="AEGIS_MAX_GLOBAL_CHUNKS", ge=100, le=1000000
+    )
     request_body_max_mb: int = Field(
         default=22, validation_alias="AEGIS_REQUEST_BODY_MAX_MB", ge=1, le=120
     )
