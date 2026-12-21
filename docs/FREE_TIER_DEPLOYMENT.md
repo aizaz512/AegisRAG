@@ -32,6 +32,19 @@ Sources and current limits:
 
 Oracle generally requires a phone number and a credit/debit card for account verification. Oracle says the card is not charged unless the account is upgraded. If you do not have a card accepted by Oracle, do not use a workaround or create duplicate accounts; a reliable always-on public Docker host is not available from the remaining free PaaS options for this current Python/Chroma workload.
 
+### Current free-tier ceilings (checked 21 December 2026)
+
+| Provider | Published free allowance relevant to this design | What actually limits AegisRAG |
+|---|---|---|
+| Supabase Free | 50,000 monthly active users, 500 MB database, 1 GB file storage, 5 GB egress; maximum 2 active projects; inactive projects may pause after 1 week | PostgreSQL checkpoints, document registry and auth share a small database quota. The 50k MAU figure is not a promise of 50k simultaneous API users. |
+| OCI Always Free | A1: 1,500 OCPU-hours + 9,000 GB-hours/month (2 OCPUs + 12 GB RAM continuously); 200 GB combined boot/block storage; 20 GB object storage; 10 TB outbound data; one 10 Mbps Flexible Load Balancer for eligible tenancies | One API VM is the compute and availability bottleneck. A1 instances may be reclaimed under the published idle policy, and home-region capacity is not guaranteed. |
+| Cloudflare Pages Free | 500 builds/month, one concurrent build, 20,000 site files, max 25 MiB per asset | It only serves the static React files. It does not run the Python API or the RAG inference stack. |
+| Gemini API Free | Model-specific request/token quotas displayed in AI Studio; limits vary by model and project | All students share the same Google AI Studio project quota. When it is exhausted, generation must fail safely until the quota resets. |
+
+Official current limits: [Supabase plans](https://supabase.com/pricing), [Oracle Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm), [Cloudflare Pages limits](https://developers.cloudflare.com/pages/platform/limits/), [Gemini API pricing and free-tier terms](https://ai.google.dev/gemini-api/docs/pricing).
+
+These are provider ceilings, not an app capacity estimate. The number of students AegisRAG can serve depends on document volume, query patterns, CPU inference time, database usage, and Gemini's live quotas. A load test is still required.
+
 ## 2. Architecture
 
 ```text
