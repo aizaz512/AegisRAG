@@ -1,5 +1,17 @@
-[object Object]
-# Frontend dependencies and build output
-node_modules/
-frontend/dist/
-*.tsbuildinfo
+.git
+.github
+.venv
+__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.env
+.env.*
+!.env.production.example
+!frontend/.env.production.example
+storage
+evaluation/*.csv
+evaluation/*progress*.json
+frontend/node_modules
+frontend/dist
+*.log
