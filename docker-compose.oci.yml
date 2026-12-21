@@ -40,6 +40,7 @@ services:
     restart: unless-stopped
     environment:
       AEGIS_API_HOST: ${AEGIS_API_HOST:?Create a root .env file and set AEGIS_API_HOST}
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:?Create a root .env file and set CADDY_ACME_EMAIL}
     depends_on:
       api:
         condition: service_healthy
