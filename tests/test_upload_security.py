@@ -290,7 +290,7 @@ def test_authenticated_upload_enforces_global_collection_limit(monkeypatch):
 def test_reuploading_same_content_does_not_consume_another_document_slot(monkeypatch):
     content = b"same document content"
     document_id = hashlib.sha256(
-        AUTH_USER.id.encode("utf-8") + b"\\0" + content
+        AUTH_USER.id.encode("utf-8") + b"\0" + content
     ).hexdigest()[:24]
 
     monkeypatch.setattr(main.settings, "max_documents_per_user", 1)
