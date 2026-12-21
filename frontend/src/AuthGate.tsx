@@ -11,6 +11,11 @@ type AuthGateProps = {
 
 type AuthMode = "signin" | "signup";
 
+// Public student deployments can use Google OAuth so they do not depend on
+// Supabase's restricted built-in email sender. Local development keeps the
+// existing email/password flow unless this variable is explicitly enabled.
+const GOOGLE_ONLY = import.meta.env.VITE_AUTH_GOOGLE_ONLY === "true";
+
 export function AuthGate({ children }: AuthGateProps) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,6 +98,23 @@ export function AuthGate({ children }: AuthGateProps) {
     }
   };
 
+  const startGoogleSignIn = async () => {
+    if (!supabaseClient) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { error: oauthError } = await supabaseClient.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin },
+      });
+      if (oauthError) throw oauthError;
+    } catch (oauthError) {
+      setError(oauthError instanceof Error ? oauthError.message : "Google sign-in could not be started.");
+      setBusy(false);
+    }
+  };
+
   const requestPasswordReset = async () => {
     if (!supabaseClient) return;
     if (!email.trim()) {
@@ -159,19 +181,31 @@ export function AuthGate({ children }: AuthGateProps) {
           <div className="brand-copy"><strong>Aegis<span>RAG</span></strong><small>PERSONAL KNOWLEDGE WORKSPACE</small></div>
         </div>
 
-        <span className="section-kicker">{recoveryMode ? "ACCOUNT RECOVERY" : "SECURE SIGN IN"}</span>
-        <h1 className="auth-title">{recoveryMode ? "Choose a new password" : mode === "signin" ? "Welcome back." : "Create your account."}</h1>
+        <span className="section-kicker">
+          {recoveryMode ? "ACCOUNT RECOVERY" : GOOGLE_ONLY ? "STUDENT ACCESS" : "SECURE SIGN IN"}
+        </span>
+        <h1 className="auth-title">
+          {recoveryMode
+            ? "Choose a new password"
+            : GOOGLE_ONLY
+              ? "Welcome to AegisRAG."
+              : mode === "signin"
+                ? "Welcome back."
+                : "Create your account."}
+        </h1>
         <p className="auth-subtitle">
           {recoveryMode
             ? "Choose a new password for your AegisRAG account."
-            : mode === "signin"
-              ? "Sign in to your private document workspace. Your files and conversations belong to your account."
-              : "Create a personal account to start building your private document library."}
+            : GOOGLE_ONLY
+              ? "Continue with your university or personal Google account. Your documents and conversations stay attached to your own account."
+              : mode === "signin"
+                ? "Sign in to your private document workspace. Your files and conversations belong to your account."
+                : "Create a personal account to start building your private document library."}
         </p>
 
         {!supabaseConfigReady ? (
           <div className="auth-config-error">
-            Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in frontend/.env.
+            Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in the frontend environment.
           </div>
         ) : recoveryMode ? (
           <form className="auth-form" onSubmit={updatePassword}>
@@ -183,6 +217,14 @@ export function AuthGate({ children }: AuthGateProps) {
               {busy ? "Updating password…" : "Update password"} <ArrowRight size={15} />
             </button>
           </form>
+        ) : GOOGLE_ONLY ? (
+          <div className="auth-form">
+            <button className="button button-primary" type="button" onClick={() => void startGoogleSignIn()} disabled={busy}>
+              <span aria-hidden="true" style={{ fontWeight: 800, fontSize: 16 }}>G</span>
+              {busy ? "Connecting to Google…" : "Continue with Google"}
+              <ArrowRight size={15} />
+            </button>
+          </div>
         ) : (
           <form className="auth-form" onSubmit={submitAuth}>
             <label className="field">
@@ -202,7 +244,7 @@ export function AuthGate({ children }: AuthGateProps) {
         {message && <p className="auth-message" role="status">{message}</p>}
         {error && <p className="auth-error" role="alert">{error}</p>}
 
-        {!recoveryMode && supabaseConfigReady && (
+        {!recoveryMode && supabaseConfigReady && !GOOGLE_ONLY && (
           <div className="auth-links">
             <button className="auth-link-button" type="button" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setError(""); setMessage(""); }}>
               {mode === "signin" ? "Create an account" : "Already have an account? Sign in"}
