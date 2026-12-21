@@ -27,7 +27,15 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            platform: linux/amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       AEGIS_API_HOST: aegisrag-ci.example.org
@@ -38,16 +46,13 @@ jobs:
         run: |
           touch .env.production
           docker compose -f docker-compose.oci.yml config --quiet
-      - uses: docker/setup-qemu-action@4e005d4aff3f8fde818f58aee49284bda3a755ad # pinned QEMU action
-        with:
-          platforms: arm64
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build production API image for x86_64 and Oracle ARM64
+      - name: Build production API image for ${{ matrix.platform }}
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ matrix.platform }}
           push: false
           tags: aegisrag-api:ci
           cache-from: type=gha
