@@ -174,7 +174,9 @@ AEGIS_CHUNK_SIZE=800
 AEGIS_CHUNK_OVERLAP=120
 ```
 
-For `DATABASE_URL`, use the AegisRAG project's **session pooler** connection string with TLS/SSL required. Keep the password private. Never use the LearnSpaceAI Supabase project. Never use a Supabase service-role/secret key in a browser variable.
+Before copying `DATABASE_URL`, open the AegisRAG project dashboard > Project Settings > Database. Set a strong database password (or reset it if you have not yet created one), then use the project's **Connect** panel and choose the **Session pooler** connection string. Ensure TLS/SSL is required. Keep the full URL private; it contains the database password.
+
+Never use the LearnSpaceAI Supabase project. Never use a Supabase service-role/secret key in a browser variable.
 
 For Google AI Studio, create a key in a project without billing enabled. The Free tier is not a suitable destination for confidential student data: its terms state that content can be used to improve Google products. For the pilot, use public course notes or materials the uploader is allowed to share, and obtain institutional/privacy approval before accepting personal, confidential, graded, or unpublished university material.
 
