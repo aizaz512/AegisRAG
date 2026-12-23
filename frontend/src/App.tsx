@@ -768,7 +768,7 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
                     : retrievalMode === "hybrid"
                       ? "Combines meaning and keyword matches for balanced results."
                       : "Reorders the strongest matches to bring the most useful passages first."}
-                </p></p>
+                </p>
               </section>
 
               {searchError && <div className="upload-feedback error-feedback"><CircleAlert size={17} /><span>{searchError}</span></div>}
@@ -793,7 +793,7 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
                             <p>{result.content}</p>
                             <div className="result-metrics">
                               <span>Match {index + 1}</span>
-                            </div></div>
+                            </div>
                           </div>
                         </article>
                       ))}
