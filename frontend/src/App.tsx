@@ -32,7 +32,6 @@ import {
   normalizeApiBaseUrl,
   type AskResponse,
   type DocumentSummary,
-  type HealthResponse,
   type SearchResponse,
   type UploadResponse,
 } from "./api";
@@ -109,7 +108,6 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
   const [appliedApiUrl, setAppliedApiUrl] = useState(DEFAULT_API_URL);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [health, setHealth] = useState<HealthResponse | null>(null);
   const [online, setOnline] = useState(false);
   const [healthLoading, setHealthLoading] = useState(true);
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
@@ -142,12 +140,10 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
     new AegisApi(appliedApiUrl, "").health()
       .then((data) => {
         if (!active) return;
-        setHealth(data);
         setOnline(data.status === "ok");
       })
       .catch(() => {
         if (!active) return;
-        setHealth(null);
         setOnline(false);
       })
       .finally(() => {
