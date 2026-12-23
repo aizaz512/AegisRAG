@@ -57,7 +57,7 @@ def test_protected_route_rejects_incorrect_token(client, monkeypatch):
     )
 
     assert response.status_code == 401
-    assert response.json()["detail"] == "Missing or invalid API token."
+    assert response.json()["detail"] == "Your session is missing, invalid, or expired. Please sign in again."
 
 
 def test_protected_route_rejects_basic_auth(client, monkeypatch):
@@ -77,7 +77,7 @@ def test_missing_server_token_fails_closed(client, monkeypatch):
     response = client.get("/api/v1/documents")
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "API authentication is not configured."
+    assert response.json()["detail"] == "Local API authentication is not configured."
 
 
 def test_health_endpoint_remains_public(client, monkeypatch):
@@ -93,8 +93,9 @@ def test_valid_token_allows_protected_request(client, monkeypatch):
     monkeypatch.setattr(settings, "api_token", TEST_TOKEN)
 
     class FakeVectorStore:
-        def get(self, *, include):
-            return {"metadatas": []}
+        def get(self, *, include, where=None):
+            assert where == {"owner_id": "local-development"}
+            return {"metadatas": [], "ids": []}
 
     monkeypatch.setattr(
         main,
@@ -109,3 +110,44 @@ def test_valid_token_allows_protected_request(client, monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["total_documents"] == 0
+
+
+
+def test_request_has_correlation_id_and_security_headers(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", "")
+    response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    assert response.headers.get("x-request-id")
+    assert response.headers.get("x-content-type-options") == "nosniff"
+    assert response.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+
+def test_request_body_content_length_limit_returns_413(client, monkeypatch):
+    monkeypatch.setattr(settings, "request_body_max_mb", 1)
+    response = client.post(
+        "/api/v1/ask",
+        content=b"",
+        headers={"Content-Length": str(2 * 1024 * 1024)},
+    )
+    assert response.status_code == 413
+    assert response.headers.get("x-request-id")
+
+
+def test_rate_limit_cache_is_bounded(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import security
+    from app.security import CurrentUser
+
+    monkeypatch.setattr(security, "MAX_RATE_WINDOW_KEYS", 2)
+    security._rate_windows.clear()
+    request = SimpleNamespace(url=SimpleNamespace(path="/api/v1/search"))
+
+    security._enforce_rate_limit(request, CurrentUser(id="alice"))
+    security._enforce_rate_limit(request, CurrentUser(id="bob"))
+    security._enforce_rate_limit(request, CurrentUser(id="charlie"))
+
+    assert list(security._rate_windows) == [
+        ("bob", "general"),
+        ("charlie", "general"),
+    ]

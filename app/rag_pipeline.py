@@ -501,6 +501,7 @@ def run_rag_pipeline(
     batch_size: int = DEFAULT_BATCH_SIZE,
     max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
     min_rerank_score: float = MIN_RERANK_SCORE,
+    owner_id: str = "local-development",
 ) -> dict[str, Any]:
 
     # --------------------------------------------------------
@@ -553,6 +554,7 @@ def run_rag_pipeline(
         top_k=candidate_k,
         candidate_k=candidate_k,
         rank_constant=rank_constant,
+        owner_id=owner_id,
     )
 
     if not candidates:

@@ -197,5 +197,14 @@ def get_source_excerpt(
 
 
 if __name__ == "__main__":
-    # stdio is the safe default for a locally launched MCP host.
+    # This unauthenticated local MCP process reads the development collection.
+    # It must never be launched inside a production API deployment.
+    from app.config import settings
+
+    if settings.environment.casefold() == "production":
+        raise RuntimeError(
+            "The local MCP server is disabled in production until authenticated, "
+            "user-scoped MCP access is implemented."
+        )
+
     mcp.run()

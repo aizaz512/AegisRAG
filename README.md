@@ -6,7 +6,7 @@ AegisRAG is a document question-answering backend built with FastAPI, Hugging Fa
 
 It is designed to answer questions from technical documents and study materials using retrieved evidence, attach source citations, check answer coverage, and abstain when the available evidence is insufficient.
 
-> **Project status:** The v0.6.0 backend implements the RAG and Graph RAG APIs, authentication, upload validation, evaluation, and human-review workflow. This feature branch adds a React + TypeScript web client and a separate read-only MCP server that expose the existing backend capabilities. Production identity/tenant isolation and public deployment remain planned.
+> **Project status:** This feature branch now contains Supabase email/password authentication in the React client, verified Supabase user identity in FastAPI, owner-scoped Chroma and BM25 retrieval, owner-scoped graph conversation threads, PostgreSQL LangGraph checkpointer support, document ownership metadata/RLS, and production container configuration. The Supabase project schema has been applied. A deployed service is **not yet live**: production DB credentials, Auth redirect allowlists, persistent-volume hosting, and live two-user acceptance tests remain required.
 
 ---
 
@@ -18,7 +18,8 @@ It is designed to answer questions from technical documents and study materials 
 - Text extraction, chunking, and metadata preservation.
 - Persistent local ChromaDB storage.
 - Upload validation, supported-file checks, and safe filename handling.
-- Bearer-token protection for application endpoints that access documents or run retrieval/generation.
+- Local shared-token authentication for developer use and Supabase Auth identity for deployed users.
+- Per-user ownership metadata, RLS-backed document/conversation registry, and tenant-filtered vector/lexical retrieval.
 
 ### Retrieval engineering
 
@@ -51,7 +52,7 @@ It is designed to answer questions from technical documents and study materials 
 - Conditional workflow routing.
 - Retrieval and reranking before generation.
 - Citation, relevance, and coverage verification.
-- SQLite-backed conversation checkpointing.
+- SQLite-backed local conversation checkpoints and PostgreSQL-backed production checkpoint support.
 
 ### Evaluation and quality assurance
 
@@ -88,7 +89,7 @@ flowchart TD
     CV -->|Correction needed| RETRY[Bounded Retry]
     RETRY --> GEM
     CV -->|Insufficient evidence| ABSTAIN[Abstention]
-    LG <--> DB[(SQLite Checkpoints)]
+    LG <--> DB[(PostgreSQL / SQLite Checkpoints)]
 ```
 
 ## Technology stack
@@ -105,7 +106,9 @@ flowchart TD
 | Google Gen AI SDK / Gemini | Hosted LLM generation and verification calls |
 | LangChain components | Document, embedding, and retrieval integrations |
 | LangGraph | Stateful workflow orchestration |
-| SQLite | Conversation checkpoint persistence |
+| PostgreSQL + LangGraph PostgresSaver | Production conversation checkpoint persistence |
+| SQLite | Local-development conversation checkpoint persistence |
+| Supabase Auth + RLS | Student identity and metadata ownership |
 | Pytest | Automated tests |
 
 ---
@@ -204,7 +207,7 @@ python -m pip install --upgrade pip
 python -m pip install -r .\requirements-dev.txt
 ```
 
-`requirements-dev.txt` includes `requirements-full.txt` and the pinned pytest dependency. `requirements-full.txt` includes `requirements-phase1.txt`, `google-genai`, LangGraph, and SQLite checkpoint persistence.
+`requirements-dev.txt` includes `requirements-full.txt` and the pinned pytest dependency. `requirements-full.txt` includes `requirements-phase1.txt`, `google-genai`, LangGraph, SQLite for local checkpointing, and the PostgreSQL LangGraph checkpointer for production.
 
 Create your local environment file:
 
@@ -212,7 +215,7 @@ Create your local environment file:
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and replace the placeholder Google API key with your own key. Set a private `AEGIS_API_TOKEN` value before using protected endpoints. Never commit `.env`, API keys, or bearer tokens to GitHub.
+Edit `.env` and replace the placeholder Google API key with your own key. For local development, set a private `AEGIS_API_TOKEN` value and keep `AEGIS_AUTH_MODE=local`. For production, use `AEGIS_AUTH_MODE=supabase` with the AegisRAG project URL and publishable key, plus a TLS-enabled `DATABASE_URL` on the API server. Never commit `.env`, database passwords, Gemini keys, or bearer tokens to GitHub.
 
 ### Environment variables
 
@@ -224,7 +227,11 @@ The main application settings include:
 | `GEMINI_MODEL` | Gemini model name | `gemini-3.5-flash-lite` in `.env.example` |
 | `GEMINI_TEMPERATURE` | Generation temperature | `0.2` |
 | `GEMINI_MAX_OUTPUT_TOKENS` | Maximum generated tokens | `2048` |
-| `AEGIS_API_TOKEN` | Shared API bearer token | Set a private value |
+| `AEGIS_AUTH_MODE` | `local` for developer token or `supabase` for user sessions | `local` |
+| `AEGIS_API_TOKEN` | Local-only shared bearer token | Set a private value for local mode |
+| `SUPABASE_URL` | AegisRAG Auth/Data API URL | Set for Supabase mode |
+| `SUPABASE_PUBLISHABLE_KEY` | Public frontend/API key | Set for Supabase mode |
+| `DATABASE_URL` | TLS PostgreSQL pooler URL | Required in production; secret |
 | `AEGIS_EMBEDDING_MODEL` | Hugging Face embedding model | `sentence-transformers/all-MiniLM-L6-v2` |
 | `AEGIS_CHUNK_OVERLAP` | Chunk overlap | `120` |
 | `AEGIS_TOP_K` | Retrieval result count | `5` |
@@ -250,12 +257,12 @@ Open these local URLs:
 | Swagger documentation | http://127.0.0.1:8000/docs |
 | API root | http://127.0.0.1:8000/ |
 
-The root and health endpoints are public. Document and query endpoints are protected by the configured Bearer token. Use the **Authorize** control in Swagger UI to supply the token when trying protected endpoints.
+The root and health endpoints are public. Protected routes use the local Bearer token in local mode, or the signed Supabase user access token in production. Use the **Authorize** control in Swagger UI with the relevant token when trying protected endpoints.
 
 ## Typical document workflow
 
 1. Open `http://127.0.0.1:8000/docs`.
-2. Authorize with the configured Bearer token.
+2. In local mode, authorize with the configured local Bearer token. For production, authorize with the access token from a signed-in Supabase user.
 3. Use `POST /api/v1/documents/upload` to upload a PDF, DOCX, TXT, or Markdown file.
 4. Copy the returned document identifier.
 5. Try `POST /api/v1/search`, `POST /api/v1/hybrid-search`, or `POST /api/v1/reranked-search` with a question about the uploaded document.
@@ -268,7 +275,7 @@ ChromaDB data is stored locally under `storage/chroma/`. The first embedding ope
 
 ## Run the web frontend
 
-The React + TypeScript client is in the `frontend/` directory on the frontend feature branch. It connects to the existing API; it does not run model inference in the browser.
+The React + TypeScript client is in the `frontend/` directory on this feature branch. It uses Supabase email/password sign-in and attaches the current user access token to API requests. Model inference stays on the FastAPI server.
 
 From the repository root in Windows PowerShell:
 
@@ -281,7 +288,7 @@ npm run dev
 
 Open `http://127.0.0.1:5173`. The frontend defaults to the backend at `http://127.0.0.1:8000`. Start the FastAPI server separately as described above.
 
-Enter the shared `AEGIS_API_TOKEN` in **API settings**. The token is kept in page memory and is not stored in local storage or compiled into the JavaScript bundle. Never put the Gemini key or API token in a `VITE_*` environment variable. The local Vite origins are already included in the backend CORS allowlist. For remote deployment, configure a specific trusted frontend origin and proper authentication before exposing the service.
+The Supabase project URL and publishable key are supplied through `frontend/.env`. Sign in or create an account on the login screen. API settings are only for changing the backend URL; no shared Bearer token is entered in the browser. Never put the Gemini key, database password, or Supabase secret/service-role key in a `VITE_*` variable. For remote deployment, configure the exact frontend origin in both Supabase Auth redirects and backend CORS.
 
 Build the static frontend:
 
@@ -320,8 +327,10 @@ python -m pytest .\mcp_server\tests -q
 |---|---|---|
 | `GET` | `/` | API root |
 | `GET` | `/api/v1/health` | Health check |
+| `GET` | `/api/v1/health/ready` | Readiness check for deployment probes |
 | `POST` | `/api/v1/documents/upload` | Upload and index a document |
-| `GET` | `/api/v1/documents` | List indexed documents |
+| `GET` | `/api/v1/documents` | List the authenticated user's indexed documents |
+| `DELETE` | `/api/v1/documents/{document_id}` | Delete an owned document and its chunks |
 | `POST` | `/api/v1/search` | Dense semantic search |
 | `POST` | `/api/v1/hybrid-search` | Dense and sparse hybrid retrieval |
 | `POST` | `/api/v1/reranked-search` | Hybrid retrieval with reranking |
@@ -341,10 +350,10 @@ Run the complete test suite from the repository root:
 python -m pytest -q
 ```
 
-The latest verified result during README preparation was:
+The latest verified GitHub Actions result on the production-readiness branch was:
 
 ```text
-210 passed
+226 passed
 ```
 
 Check installed dependency consistency:
@@ -391,15 +400,19 @@ The benchmark scripts can make model/API calls and may take time or incur provid
 
 ## Security and known limitations
 
-AegisRAG includes shared-token API authentication and document-upload validation. It is currently a portfolio/development application, not a fully hardened production enterprise deployment.
+AegisRAG now has a production-oriented identity and isolation design on this branch, plus container and CI configuration. The deployed service still needs its private database connection, Auth redirect configuration, persistent hosting volume, and live acceptance testing before it should serve real students.
 
-- Authentication uses one shared Bearer token; it is not a complete user identity or role-based authorization system.
-- Per-user document ownership and tenant isolation are not provided by shared-token authentication alone.
-- Production use requires deployment-level security controls, rate limiting, request-size limits at the proxy/server boundary, secure secret management, monitoring, and an appropriate backup/recovery strategy.
+- Local development retains a shared Bearer token. Production mode requires Supabase Auth and a user-specific signed access token.
+- Chroma dense retrieval, BM25 retrieval, document listing/deletion, and Graph Chat thread IDs are scoped to the verified user ID. Supabase document and conversation registries use RLS policies.
+- The first production deployment profile uses one API instance and one worker because Chroma is stored on a persistent local volume and BM25 caches are process-local. It is not a horizontal multi-replica design.
+- Production still requires a configured TLS database URL, provider-side HTTPS, exact CORS and Auth redirect allowlists, custom SMTP for student email, a persistent volume, rate limiting at the gateway/WAF, backup/restore drills, and live two-user isolation testing.
+- The connected Supabase organization is currently on its Free plan. Free projects may pause after a week of low activity and do not include automatic database backups; schedule tested off-site database exports and separate Chroma-volume backups, or upgrade before relying on this service for real student data.
+- The API applies a request-body Content-Length cap, per-user rate limits, request IDs, and safe timing logs. Also set a hard request-size/rate limit at the hosting proxy because chunked requests may not send Content-Length.
+- The local stdio MCP server is a development integration and is disabled in production mode until it has authenticated, user-scoped access.
 - LLM answers can still be incorrect. Citation and coverage checks reduce some risks but do not prove every claim is true.
 - Current benchmark results are limited to the evaluated study-guide document and question set.
 - Reranking improved ranking metrics in the measured retrieval benchmark but added latency.
-- MCP integration, a dedicated React frontend, and public deployment are not included in the current delivered backend.
+- The React frontend and local stdio MCP integration are present on this feature branch. The MCP process is intentionally development-only; an authenticated remote MCP service has not been implemented. Public deployment is not yet live.
 
 ---
 
@@ -418,13 +431,21 @@ AegisRAG includes shared-token API authentication and document-upload validation
 | Gemini RAG generation | Implemented |
 | LangGraph workflows | Implemented |
 | Citation verification and abstention | Implemented |
-| SQLite conversation checkpointing | Implemented |
-| Bearer-token authentication | Implemented |
+| SQLite conversation checkpointing | Implemented for local development |
+| PostgreSQL LangGraph checkpoint adapter | Implemented; requires DATABASE_URL at runtime |
+| Local Bearer-token authentication | Implemented |
+| Supabase JWT authentication | Implemented on the production-readiness branch; live sign-in configuration must be tested |
+| Per-user vector and lexical retrieval | Implemented on the production-readiness branch |
+| Document/conversation ownership registry with RLS | Implemented and applied to the dedicated AegisRAG Supabase project |
+| PostgreSQL LangGraph checkpoint adapter | Implemented; requires DATABASE_URL at runtime |
+| Docker single-instance profile | Implemented; image build verified in GitHub Actions; persistent /data volume required |
 | Benchmark evaluation | Implemented |
 | Human-review workflow | Implemented |
 | Read-only MCP server (list/search/source excerpt) | Implemented on the feature branch; not in v0.6.0 |
 | React + TypeScript frontend | Implemented on `feature/aegisrag-web-frontend`; not in the v0.6.0 release |
-| Production deployment and monitoring | Planned |
+| Production deployment | Configuration prepared; hosting, persistent disk, credentials, and live acceptance tests remain |
+| Request IDs, timing logs, readiness endpoint | Implemented |
+| Production backup/restore drill | Not yet verified |
 
 ---
 
@@ -441,3 +462,12 @@ AegisRAG demonstrates practical AI Engineering beyond a basic chatbot:
 - Performance measurement and engineering trade-offs.
 
 **The goal is not simply to generate answers. It is to build a system that retrieves evidence, measures quality, exposes uncertainty, and makes its limitations visible.**
+
+
+
+
+## Cardless student pilot
+
+The recommended $0 deployment route for users without a credit/debit card is ngrok Free + the existing Windows laptop as the API host, Cloudflare Pages Free for the frontend, and the existing Supabase Free project for identity and conversation metadata.
+
+Follow [docs/CARDLESS_PILOT_DEPLOYMENT.md](docs/CARDLESS_PILOT_DEPLOYMENT.md). This route preserves ChromaDB on the laptop's persistent D: drive and does not require a cloud VM. It supports a small supervised pilot only while the laptop and ngrok agent remain online; it is not an always-on university-wide production service.

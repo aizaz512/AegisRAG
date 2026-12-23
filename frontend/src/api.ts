@@ -138,6 +138,11 @@ export class AegisApi {
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
+    if (import.meta.env.VITE_NGROK_SKIP_BROWSER_WARNING === "true") {
+      // ngrok Free shows an HTML interstitial on browser GET requests unless
+      // the client sends this header. The backend CORS allowlist accepts it.
+      headers.set("ngrok-skip-browser-warning", "true");
+    }
     if (this.token.trim()) headers.set("Authorization", "Bearer " + this.token.trim());
     if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
 
@@ -156,6 +161,12 @@ export class AegisApi {
   }
   documents() {
     return this.request<DocumentListResponse>("/api/v1/documents");
+  }
+  deleteDocument(documentId: string) {
+    return this.request<{ status: string; document_id: string }>(
+      "/api/v1/documents/" + encodeURIComponent(documentId),
+      { method: "DELETE" },
+    );
   }
   upload(file: File) {
     const data = new FormData();

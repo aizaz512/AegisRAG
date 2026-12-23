@@ -10,6 +10,10 @@ from fastapi import HTTPException, UploadFile
 from langchain_core.documents import Document
 
 from app import main
+from app.security import CurrentUser
+
+TEST_USER = CurrentUser(id="local-development", role="local")
+AUTH_USER = CurrentUser(id="student-001", access_token="test-access-token")
 
 
 class FakeVectorStore:
@@ -36,8 +40,8 @@ def make_upload(
     )
 
 
-def run_upload(upload: UploadFile):
-    return asyncio.run(main.upload_document(upload))
+def run_upload(upload: UploadFile, user=TEST_USER):
+    return asyncio.run(main.upload_document(upload, user=user))
 
 
 def configure_successful_upload(monkeypatch, filename="sample.txt"):
@@ -68,7 +72,7 @@ def configure_successful_upload(monkeypatch, filename="sample.txt"):
     monkeypatch.setattr(
         main,
         "invalidate_bm25_index",
-        lambda: None,
+        lambda owner_id=None: None,
     )
 
     return store, captured
@@ -84,7 +88,7 @@ def test_upload_accepts_valid_document(monkeypatch):
 
     response = run_upload(upload)
 
-    expected_id = hashlib.sha256(content).hexdigest()[:20]
+    expected_id = hashlib.sha256(b"local-development\0" + content).hexdigest()[:24]
 
     assert response.status == "success"
     assert response.document_id == expected_id
@@ -95,13 +99,14 @@ def test_upload_accepts_valid_document(monkeypatch):
     assert captured["filename"] == "sample.txt"
 
     assert store.deleted == [
-        {"document_id": expected_id}
+        {"$and": [{"owner_id": "local-development"}, {"document_id": expected_id}]}
     ]
 
     assert len(store.added_documents) == 1
     assert store.added_ids == [f"{expected_id}-0"]
 
     assert store.added_documents[0].metadata["document_id"] == expected_id
+    assert store.added_documents[0].metadata["owner_id"] == "local-development"
     assert upload.file.closed
 
 
@@ -210,4 +215,100 @@ def test_upload_hides_internal_error_details(monkeypatch):
     assert exc.value.status_code == 500
     assert exc.value.detail == "Document ingestion failed."
     assert "private database" not in exc.value.detail
+    assert upload.file.closed
+
+
+def test_authenticated_upload_enforces_per_student_document_limit(monkeypatch):
+    monkeypatch.setattr(main.settings, "max_documents_per_user", 1)
+    monkeypatch.setattr(
+        main,
+        "read_document_list",
+        lambda user: [{"document_id": "another-document", "chunk_count": 1}],
+    )
+    store, _ = configure_successful_upload(monkeypatch)
+    loader_called = False
+
+    def fake_loader(*args):
+        nonlocal loader_called
+        loader_called = True
+        return [Document(page_content="new content", metadata={})], None
+
+    monkeypatch.setattr(main, "load_and_split_document", fake_loader)
+    upload = make_upload(b"new document")
+
+    with pytest.raises(HTTPException) as exc:
+        run_upload(upload, user=AUTH_USER)
+
+    assert exc.value.status_code == 409
+    assert "limited to 1 documents" in exc.value.detail
+    assert loader_called is False
+    assert store.deleted == []
+    assert upload.file.closed
+
+
+def test_authenticated_upload_enforces_per_student_chunk_limit(monkeypatch):
+    monkeypatch.setattr(main.settings, "max_documents_per_user", 10)
+    monkeypatch.setattr(main.settings, "max_chunks_per_user", 2)
+    monkeypatch.setattr(
+        main,
+        "read_document_list",
+        lambda user: [{"document_id": "existing-document", "chunk_count": 2}],
+    )
+    store, _ = configure_successful_upload(monkeypatch)
+    monkeypatch.setattr(main, "get_collection_count", lambda: 2)
+    upload = make_upload(b"one more chunk")
+
+    with pytest.raises(HTTPException) as exc:
+        run_upload(upload, user=AUTH_USER)
+
+    assert exc.value.status_code == 409
+    assert "limited to 2 indexed text chunks" in exc.value.detail
+    assert store.deleted == []
+    assert store.added_documents == []
+    assert upload.file.closed
+
+
+def test_authenticated_upload_enforces_global_collection_limit(monkeypatch):
+    monkeypatch.setattr(main.settings, "max_documents_per_user", 10)
+    monkeypatch.setattr(main.settings, "max_chunks_per_user", 10)
+    monkeypatch.setattr(main.settings, "max_global_chunks", 1)
+    monkeypatch.setattr(main, "read_document_list", lambda user: [])
+    store, _ = configure_successful_upload(monkeypatch)
+    monkeypatch.setattr(main, "get_collection_count", lambda: 1)
+    upload = make_upload(b"one more chunk")
+
+    with pytest.raises(HTTPException) as exc:
+        run_upload(upload, user=AUTH_USER)
+
+    assert exc.value.status_code == 507
+    assert "shared free-pilot document capacity" in exc.value.detail
+    assert store.deleted == []
+    assert store.added_documents == []
+    assert upload.file.closed
+
+
+def test_reuploading_same_content_does_not_consume_another_document_slot(monkeypatch):
+    content = b"same document content"
+    document_id = hashlib.sha256(
+        AUTH_USER.id.encode("utf-8") + b"\0" + content
+    ).hexdigest()[:24]
+
+    monkeypatch.setattr(main.settings, "max_documents_per_user", 1)
+    monkeypatch.setattr(main.settings, "max_chunks_per_user", 2)
+    monkeypatch.setattr(main.settings, "max_global_chunks", 10)
+    monkeypatch.setattr(
+        main,
+        "read_document_list",
+        lambda user: [{"document_id": document_id, "chunk_count": 1}],
+    )
+    store, _ = configure_successful_upload(monkeypatch)
+    monkeypatch.setattr(main, "get_collection_count", lambda: 1)
+    monkeypatch.setattr(main, "upsert_document", lambda *args, **kwargs: None)
+    upload = make_upload(content)
+
+    response = run_upload(upload, user=AUTH_USER)
+
+    assert response.status == "success"
+    assert response.document_id == document_id
+    assert len(store.added_documents) == 1
     assert upload.file.closed
