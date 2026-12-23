@@ -524,3 +524,10 @@ a { color: inherit; }
   .auth-card { padding: 24px 20px; }
   .auth-user-label { display: none; }
 }
+
+
+/* Final clarity fixes */
+.api-status.is-online .connection-indicator {
+  background: var(--success);
+  box-shadow: 0 0 0 3px #e7f5ed;
+}
