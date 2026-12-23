@@ -8,6 +8,7 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
+  ChevronDown,
   CloudUpload,
   Database,
   FileText,
@@ -86,19 +87,42 @@ function getErrorText(error: unknown): string {
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
+function ProfileAvatar({ name, imageUrl, large = false }: { name: string; imageUrl: string; large?: boolean }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  const initials = name
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part.charAt(0))
+    .join("")
+    .toUpperCase() || "U";
+
+  return (
+    <span className={"profile-avatar" + (large ? " profile-avatar-large" : "")} aria-hidden="true">
+      {imageUrl && !imageFailed
+        ? <img src={imageUrl} alt="" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} />
+        : <span>{initials}</span>}
+    </span>
+  );
+}
+
 type WorkspaceProps = {
   accessToken: string;
   userEmail: string;
+  userName: string;
+  userAvatarUrl: string;
   onSignOut: () => void;
 };
 
-function Workspace({ accessToken, userEmail, onSignOut }: WorkspaceProps) {
+function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut }: WorkspaceProps) {
   const [view, setView] = useState<View>("ask");
   const [answerMode, setAnswerMode] = useState<AnswerMode>("chat");
   const [retrievalMode, setRetrievalMode] = useState<RetrievalMode>("hybrid");
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
   const [appliedApiUrl, setAppliedApiUrl] = useState(DEFAULT_API_URL);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [online, setOnline] = useState(false);
   const [healthLoading, setHealthLoading] = useState(true);
@@ -120,6 +144,7 @@ function Workspace({ accessToken, userEmail, onSignOut }: WorkspaceProps) {
   const [searchError, setSearchError] = useState("");
   const [notice, setNotice] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
 
   const api = useMemo(() => new AegisApi(appliedApiUrl, accessToken), [appliedApiUrl, accessToken]);
   const authenticated = accessToken.trim().length > 0;
@@ -163,6 +188,27 @@ function Workspace({ accessToken, userEmail, onSignOut }: WorkspaceProps) {
       });
     return () => { active = false; };
   }, [api, authenticated, view]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !accountMenuRef.current?.contains(target)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [accountMenuOpen]);
 
   const applySettings = () => {
     try {
@@ -405,15 +451,65 @@ function Workspace({ accessToken, userEmail, onSignOut }: WorkspaceProps) {
               <span className="connection-indicator" />
               <span>{healthLoading ? "Connecting" : online ? "API connected" : "API disconnected"}</span>
             </div>
-            <span className="auth-user-label" title={userEmail}>{userEmail}</span>
-            <button className="button button-secondary button-settings" onClick={() => setSettingsOpen((open) => !open)}>
-              <Settings2 size={15} />
-              <span>API settings</span>
+            <button
+              className="topbar-icon-button"
+              type="button"
+              onClick={() => setSettingsOpen((open) => !open)}
+              title="API settings"
+              aria-label="Open API settings"
+            >
+              <Settings2 size={17} />
             </button>
-            <button className="button button-secondary sign-out-button" onClick={onSignOut}>
-              <LogOut size={14} />
-              <span>Sign out</span>
-            </button>
+            <div className="account-control" ref={accountMenuRef}>
+              <button
+                className="account-trigger"
+                type="button"
+                onClick={() => setAccountMenuOpen((open) => !open)}
+                aria-haspopup="menu"
+                aria-expanded={accountMenuOpen}
+                aria-controls="account-menu"
+                aria-label="Open account menu"
+              >
+                <ProfileAvatar name={userName} imageUrl={userAvatarUrl} />
+                <span className="account-trigger-copy">
+                  <strong>{userName}</strong>
+                  <small>{userEmail}</small>
+                </span>
+                <ChevronDown size={15} className="account-chevron" />
+              </button>
+              {accountMenuOpen && (
+                <div className="account-menu" id="account-menu" role="menu" aria-label="Account menu">
+                  <div className="account-menu-header">
+                    <ProfileAvatar name={userName} imageUrl={userAvatarUrl} large />
+                    <div className="account-menu-identity">
+                      <strong>{userName}</strong>
+                      <small title={userEmail}>{userEmail}</small>
+                      <span>Personal workspace</span>
+                    </div>
+                  </div>
+                  <div className="account-menu-divider" />
+                  <button
+                    className="account-menu-item"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setAccountMenuOpen(false); setSettingsOpen(true); }}
+                  >
+                    <Settings2 size={16} />
+                    <span>API settings</span>
+                    <small>Connection preferences</small>
+                  </button>
+                  <button
+                    className="account-menu-item account-menu-signout"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setAccountMenuOpen(false); onSignOut(); }}
+                  >
+                    <LogOut size={16} />
+                    <span>Sign out</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
@@ -492,7 +588,7 @@ function Workspace({ accessToken, userEmail, onSignOut }: WorkspaceProps) {
                   </button>
                   <button className={"workflow-option" + (answerMode === "chat" ? " selected" : "")} onClick={() => selectMode("chat")}>
                     <span className="workflow-option-title">Graph Chat</span>
-                    <span className="workflow-option-description">Follow-up conversations with SQLite checkpoints.</span>
+                    <span className="workflow-option-description">Follow-up conversations with persistent checkpoints.</span>
                   </button>
                 </div>
                 {answerMode === "chat" && conversationId && (
@@ -830,13 +926,31 @@ function Workspace({ accessToken, userEmail, onSignOut }: WorkspaceProps) {
 export default function App() {
   return (
     <AuthGate>
-      {(session) => (
-        <Workspace
-          accessToken={session.access_token}
-          userEmail={session.user.email ?? "Signed-in user"}
-          onSignOut={() => { void supabaseClient?.auth.signOut(); }}
-        />
-      )}
+      {(session) => {
+        const metadata = session.user.user_metadata ?? {};
+        const readMetadata = (value: unknown) =>
+          typeof value === "string" && value.trim() ? value.trim() : "";
+        const userName =
+          readMetadata(metadata.full_name)
+          || readMetadata(metadata.name)
+          || readMetadata(metadata.display_name)
+          || session.user.email?.split("@")[0]
+          || "Your account";
+        const userAvatarUrl =
+          readMetadata(metadata.avatar_url)
+          || readMetadata(metadata.picture)
+          || readMetadata(metadata.photo_url);
+
+        return (
+          <Workspace
+            accessToken={session.access_token}
+            userEmail={session.user.email ?? "Signed-in user"}
+            userName={userName}
+            userAvatarUrl={userAvatarUrl}
+            onSignOut={() => { void supabaseClient?.auth.signOut(); }}
+          />
+        );
+      }}
     </AuthGate>
   );
 }
