@@ -360,8 +360,8 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
 
   const navItems = [
     { id: "ask" as const, label: "Ask documents", icon: MessageSquare },
-    { id: "library" as const, label: "Knowledge library", icon: FolderOpen },
-    { id: "search" as const, label: "Retrieval explorer", icon: Search },
+    { id: "library" as const, label: "My documents", icon: FolderOpen },
+    { id: "search" as const, label: "Find in documents", icon: Search },
   ];
 
   return (
@@ -406,18 +406,13 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
             <strong>{healthLoading ? "Checking connection" : online ? "Backend connected" : "Backend offline"}</strong>
             <small>{online ? "Ready to answer questions" : "Check your API settings"}</small>
           </span>
-          <button className="icon-control settings-shortcut" onClick={() => setSettingsOpen((open) => !open)} title="API settings" aria-label="API settings">
-            <Settings2 size={17} />
-          </button>
         </div>
       </aside>
 
       <main className="main-panel">
         <header className="topbar">
           <div className="breadcrumb">
-            <span>Workspace</span>
-            <span className="breadcrumb-separator">/</span>
-            <strong>{page.title}</strong>
+            <strong>Workspace</strong>
           </div>
           <div className="topbar-actions">
             <div className={"api-status" + (online ? " is-online" : "")}>
@@ -543,9 +538,24 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
               <div className="response-mode-row">
                 <span>Answer style</span>
                 <div className="workflow-options" role="group" aria-label="Answer style">
-                  <button className={"workflow-option" + (answerMode === "standard" ? " selected" : "")} onClick={() => selectMode("standard")} aria-pressed={answerMode === "standard"}>Standard</button>
-                  <button className={"workflow-option" + (answerMode === "graph" ? " selected" : "")} onClick={() => selectMode("graph")} aria-pressed={answerMode === "graph"}>Verified</button>
-                  <button className={"workflow-option" + (answerMode === "chat" ? " selected" : "")} onClick={() => selectMode("chat")} aria-pressed={answerMode === "chat"}>Chat</button>
+                  <button
+                    className={"workflow-option" + (answerMode === "standard" ? " selected" : "")}
+                    onClick={() => selectMode("standard")}
+                    aria-pressed={answerMode === "standard"}
+                    title="Search your files and answer with source citations"
+                  >Standard</button>
+                  <button
+                    className={"workflow-option" + (answerMode === "graph" ? " selected" : "")}
+                    onClick={() => selectMode("graph")}
+                    aria-pressed={answerMode === "graph"}
+                    title="Check answer claims and source coverage"
+                  >Verified</button>
+                  <button
+                    className={"workflow-option" + (answerMode === "chat" ? " selected" : "")}
+                    onClick={() => selectMode("chat")}
+                    aria-pressed={answerMode === "chat"}
+                    title="Continue a conversation with follow-up questions"
+                  >Follow-up chat</button>
                 </div>
               </div>
 
@@ -819,18 +829,23 @@ export default function App() {
     <AuthGate>
       {(session) => {
         const metadata = session.user.user_metadata ?? {};
+        const googleIdentity = session.user.identities?.find((identity) => identity.provider === "google")?.identity_data ?? {};
         const readMetadata = (value: unknown) =>
           typeof value === "string" && value.trim() ? value.trim() : "";
         const userName =
           readMetadata(metadata.full_name)
           || readMetadata(metadata.name)
           || readMetadata(metadata.display_name)
+          || readMetadata(googleIdentity.full_name)
+          || readMetadata(googleIdentity.name)
           || session.user.email?.split("@")[0]
           || "Your account";
         const userAvatarUrl =
           readMetadata(metadata.avatar_url)
           || readMetadata(metadata.picture)
-          || readMetadata(metadata.photo_url);
+          || readMetadata(metadata.photo_url)
+          || readMetadata(googleIdentity.avatar_url)
+          || readMetadata(googleIdentity.picture);
 
         return (
           <Workspace
