@@ -11,7 +11,8 @@ A React + TypeScript web client for the existing AegisRAG FastAPI backend.
 - Ask questions with Standard RAG, Graph RAG, or persistent Graph Chat.
 - Display generated Markdown answers and source metadata.
 - Inspect dense, hybrid/RRF, and Cross-Encoder retrieval results.
-- Responsive dark interface.
+- Responsive interface with light and dark themes that follow the system setting.
+- Clickable citations that highlight the matching source.
 
 ## Requirements
 
