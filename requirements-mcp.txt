@@ -1,0 +1,5 @@
+# Optional MCP integration with the complete AegisRAG runtime.
+-r requirements-dev.txt
+
+# MCP Python SDK v2 plus the CLI used by MCP Inspector.
+mcp[cli]==2.3.0

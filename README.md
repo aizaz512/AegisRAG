@@ -6,7 +6,7 @@ AegisRAG is a document question-answering backend built with FastAPI, Hugging Fa
 
 It is designed to answer questions from technical documents and study materials using retrieved evidence, attach source citations, check answer coverage, and abstain when the available evidence is insufficient.
 
-> **Project status:** The core RAG and Graph RAG pipelines, API authentication, document-upload validation, evaluation scripts, and human-review workflow are implemented. MCP tool interoperability, a dedicated React frontend, and public production deployment are planned, not currently delivered.
+> **Project status:** The v0.6.0 backend implements the RAG and Graph RAG APIs, authentication, upload validation, evaluation, and human-review workflow. This feature branch adds a React + TypeScript web client and a separate read-only MCP server that expose the existing backend capabilities. Production identity/tenant isolation and public deployment remain planned.
 
 ---
 
@@ -37,6 +37,13 @@ It is designed to answer questions from technical documents and study materials 
 - Citation validation and answer-coverage checks.
 - Bounded correction/retry behavior.
 - Abstention when retrieved evidence is insufficient.
+
+### MCP interoperability
+
+- A separate MCP server for compatible AI hosts and agent runtimes.
+- Read-only tools to list indexed documents, perform hybrid retrieval, and fetch a specific chunk by document ID and chunk index.
+- Input limits and narrow source lookups; no arbitrary filesystem, shell, upload, delete, or database-write tools.
+- Local stdio transport by default.
 
 ### Graph RAG and conversational workflows
 
@@ -259,6 +266,54 @@ ChromaDB data is stored locally under `storage/chroma/`. The first embedding ope
 
 ---
 
+## Run the web frontend
+
+The React + TypeScript client is in the `frontend/` directory on the frontend feature branch. It connects to the existing API; it does not run model inference in the browser.
+
+From the repository root in Windows PowerShell:
+
+```powershell
+cd D:\AegisRAG\frontend
+Copy-Item .env.example .env
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. The frontend defaults to the backend at `http://127.0.0.1:8000`. Start the FastAPI server separately as described above.
+
+Enter the shared `AEGIS_API_TOKEN` in **API settings**. The token is kept in page memory and is not stored in local storage or compiled into the JavaScript bundle. Never put the Gemini key or API token in a `VITE_*` environment variable. The local Vite origins are already included in the backend CORS allowlist. For remote deployment, configure a specific trusted frontend origin and proper authentication before exposing the service.
+
+Build the static frontend:
+
+```powershell
+npm run build
+npm run preview
+```
+
+## Run the MCP server (optional)
+
+The MCP server is in the mcp_server/ directory on this feature branch. Install its optional dependencies from the repository root:
+
+~~~powershell
+python -m pip install -r .\requirements-mcp.txt
+~~~
+
+Run it locally over stdio:
+
+~~~powershell
+python -m mcp_server.server
+~~~
+
+Configure your MCP-compatible desktop app or IDE to launch that command using the project's virtual-environment Python interpreter. To inspect the tools interactively, run mcp dev mcp_server/server.py (Node.js and npx must be installed).
+
+The server exposes three read-only tools: list_documents, search_knowledge_base, and get_source_excerpt. It is a separate process and uses the local AegisRAG Chroma collection. It does not expose upload/delete, arbitrary filesystem, shell, or database-write access. Its default stdio transport is for local host integration; do not expose the optional HTTP transport publicly because remote MCP authentication is not configured.
+
+Run its isolated tests with:
+
+~~~powershell
+python -m pytest .\mcp_server\tests -q
+~~~
+
 ## API endpoints
 
 | Method | Endpoint | Purpose |
@@ -367,8 +422,8 @@ AegisRAG includes shared-token API authentication and document-upload validation
 | Bearer-token authentication | Implemented |
 | Benchmark evaluation | Implemented |
 | Human-review workflow | Implemented |
-| MCP server/tool interoperability | Planned |
-| Dedicated React + TypeScript frontend | Planned |
+| Read-only MCP server (list/search/source excerpt) | Implemented on the feature branch; not in v0.6.0 |
+| React + TypeScript frontend | Implemented on `feature/aegisrag-web-frontend`; not in the v0.6.0 release |
 | Production deployment and monitoring | Planned |
 
 ---
