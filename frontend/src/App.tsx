@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DragEvent, FormEvent } from "react";
 import {
-  ArrowRight,
   ArrowUp,
   Check,
+  ChevronDown,
   CircleAlert,
   CircleCheck,
-  ChevronDown,
   CloudUpload,
-  Database,
   FileText,
   FolderOpen,
   LoaderCircle,
@@ -18,9 +16,9 @@ import {
   Search,
   Settings2,
   ShieldCheck,
-  X,
   Trash2,
   LogOut,
+  X,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -32,6 +30,7 @@ import {
   normalizeApiBaseUrl,
   type AskResponse,
   type DocumentSummary,
+  type HealthResponse,
   type SearchResponse,
   type UploadResponse,
 } from "./api";
@@ -59,30 +58,53 @@ const DEFAULT_API_URL = getDefaultApiUrl();
 const ACCEPTED_TYPES = [".pdf", ".docx", ".txt", ".md"];
 
 const PAGE_DETAILS: Record<View, { title: string; subtitle: string }> = {
-  ask: { title: "Ask your documents", subtitle: "Ask questions and get clear answers from the files in your library." },
-  library: { title: "Your documents", subtitle: "Upload and manage the files AegisRAG can use to answer your questions." },
-  search: { title: "Search documents", subtitle: "Find the most relevant passages across your uploaded files." },
+  ask: { title: "Ask", subtitle: "Answers from your documents, with the sources beside them." },
+  library: { title: "Library", subtitle: "The files AegisRAG can search and cite." },
+  search: { title: "Retrieval", subtitle: "See which passages each search strategy ranks first." },
 };
+
+const ANSWER_MODES: { id: AnswerMode; label: string; hint: string }[] = [
+  { id: "chat", label: "Chat", hint: "Remembers earlier questions in this thread." },
+  { id: "graph", label: "Verified", hint: "Checks claims and coverage with LangGraph. One question at a time." },
+  { id: "standard", label: "Fast", hint: "Single-pass retrieval and citation checks. One question at a time." },
+];
+
+const RETRIEVAL_MODES: { id: RetrievalMode; label: string; hint: string }[] = [
+  { id: "dense", label: "Dense", hint: "Ranks passages by embedding similarity." },
+  { id: "hybrid", label: "Hybrid", hint: "Combines embedding and BM25 keyword rankings with Reciprocal Rank Fusion." },
+  { id: "reranked", label: "Reranked", hint: "A cross-encoder reorders the hybrid candidates. Slower, usually more precise." },
+];
+
+const SUGGESTIONS = [
+  "Summarize the main ideas in my uploaded documents.",
+  "List the important steps and explain each one.",
+  "What information is missing from the uploaded documents?",
+];
+
+// Turns [S1] or [S1, S2] in an answer into links, leaving code spans untouched.
+function linkCitations(text: string): string {
+  return text
+    .split(/(```[\s\S]*?```|`[^`]*`)/g)
+    .map((part, index) => index % 2 ? part : part.replace(
+      /\[(S\d+(?:\s*,\s*S\d+)*)\](?!\()/g,
+      (_match, ids: string) => ids.split(",").map((id) => `[${id.trim()}](#cite-${id.trim()})`).join(" "),
+    ))
+    .join("");
+}
 
 function getErrorText(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 401) return "Access was denied. Your session has expired. Please sign in again.";
+    if (error.status === 401) return "Access was denied. Your session may have expired. Please sign in again.";
     return error.detail;
   }
   return error instanceof Error ? error.message : "An unexpected error occurred.";
 }
 
+
 function ProfileAvatar({ name, imageUrl, large = false }: { name: string; imageUrl: string; large?: boolean }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const initials = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part.charAt(0))
-    .join("")
-    .toUpperCase() || "U";
-
+  const initials = name.trim().split(/\s+/).filter(Boolean).slice(0, 2)
+    .map((part) => part.charAt(0)).join("").toUpperCase() || "U";
   return (
     <span className={"profile-avatar" + (large ? " profile-avatar-large" : "")} aria-hidden="true">
       {imageUrl && !imageFailed
@@ -107,7 +129,7 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
   const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
   const [appliedApiUrl, setAppliedApiUrl] = useState(DEFAULT_API_URL);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [health, setHealth] = useState<HealthResponse | null>(null);
   const [online, setOnline] = useState(false);
   const [healthLoading, setHealthLoading] = useState(true);
   const [docs, setDocs] = useState<DocumentSummary[]>([]);
@@ -127,8 +149,39 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [notice, setNotice] = useState("");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const [activeCitation, setActiveCitation] = useState<{ messageId: string; sourceId: string } | null>(null);
+  const threadEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (messages.length) threadEndRef.current?.scrollIntoView({ block: "end" });
+  }, [messages, asking]);
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSettingsOpen(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (target instanceof Node && !accountMenuRef.current?.contains(target)) setAccountMenuOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [accountMenuOpen]);
 
   const api = useMemo(() => new AegisApi(appliedApiUrl, accessToken), [appliedApiUrl, accessToken]);
   const authenticated = accessToken.trim().length > 0;
@@ -140,10 +193,12 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
     new AegisApi(appliedApiUrl, "").health()
       .then((data) => {
         if (!active) return;
+        setHealth(data);
         setOnline(data.status === "ok");
       })
       .catch(() => {
         if (!active) return;
+        setHealth(null);
         setOnline(false);
       })
       .finally(() => {
@@ -171,34 +226,13 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
     return () => { active = false; };
   }, [api, authenticated, view]);
 
-  useEffect(() => {
-    if (!accountMenuOpen) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target;
-      if (target instanceof Node && !accountMenuRef.current?.contains(target)) {
-        setAccountMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAccountMenuOpen(false);
-    };
-
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [accountMenuOpen]);
-
   const applySettings = () => {
     try {
       const normalizedUrl = normalizeApiBaseUrl(apiUrl);
       setApiUrl(normalizedUrl);
       setAppliedApiUrl(normalizedUrl);
       setSettingsOpen(false);
-      setNotice("API connection updated. Your signed-in user session will be sent to this API.");
+      setNotice("API connection updated. Your signed-in Supabase session will be sent securely to this API.");
     } catch (error) {
       setNotice(getErrorText(error));
     }
@@ -209,7 +243,6 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
     if (!target) return;
     const confirmed = window.confirm("Delete " + target.source + " from your AegisRAG library?");
     if (!confirmed) return;
-
     setDeletingDocument(documentId);
     try {
       await api.deleteDocument(documentId);
@@ -226,7 +259,7 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
   const refreshDocs = async () => {
     if (!authenticated) {
       setSettingsOpen(true);
-      setNotice("Your session is required to access indexed documents. Please sign in again.");
+      setNotice("Your sign-in is required to access indexed documents. Please sign in again.");
       return;
     }
     setLoadingDocs(true);
@@ -280,7 +313,7 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
     if (value.length < 3 || asking) return;
     if (!authenticated) {
       setSettingsOpen(true);
-      setNotice("Your session has expired. Please sign in again before asking a question.");
+      setNotice("Your session has expired. Please sign in again before submitting a question.");
       return;
     }
 
@@ -342,6 +375,7 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
     setConversationId(null);
     setMessages([]);
     setQuestion("");
+    setActiveCitation(null);
     setNotice("");
   };
 
@@ -359,121 +393,115 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
   };
 
   const navItems = [
-    { id: "ask" as const, label: "Ask documents", icon: MessageSquare },
-    { id: "library" as const, label: "My documents", icon: FolderOpen },
-    { id: "search" as const, label: "Find in documents", icon: Search },
+    { id: "ask" as const, label: "Ask", icon: MessageSquare },
+    { id: "library" as const, label: "Library", icon: FolderOpen },
+    { id: "search" as const, label: "Retrieval", icon: Search },
   ];
+
+  const status = healthLoading ? "Connecting" : online ? "API connected" : "API offline";
+  const currentMode = ANSWER_MODES.find((mode) => mode.id === answerMode)!;
+
+  // The source rail follows the clicked citation, otherwise the latest answer.
+  const answers = messages.filter((message) => message.response);
+  const focused = answers.find((message) => message.id === activeCitation?.messageId) ?? answers[answers.length - 1];
+  const sources = focused?.response?.sources ?? [];
+
+  const onComposerKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    event.currentTarget.form?.requestSubmit();
+  };
+
+  const composer = (
+    <form className="composer" onSubmit={submitQuestion}>
+      <textarea
+        value={question}
+        onChange={(event) => setQuestion(event.target.value)}
+        onKeyDown={onComposerKey}
+        placeholder={messages.length ? "Ask a follow-up question" : "Ask a question about your documents"}
+        aria-label="Your question"
+        rows={messages.length ? 2 : 3}
+        maxLength={2000}
+      />
+      <div className="composer-bar">
+        <div className="segmented" role="group" aria-label="Answer mode">
+          {ANSWER_MODES.map((mode) => (
+            <button type="button" key={mode.id} title={mode.hint} aria-pressed={answerMode === mode.id} onClick={() => selectMode(mode.id)}>
+              {mode.label}
+            </button>
+          ))}
+        </div>
+        <button className="send" type="submit" aria-label="Send question" disabled={asking || question.trim().length < 3}>
+          {asking ? <LoaderCircle size={18} className="is-spinning" /> : <ArrowUp size={18} />}
+        </button>
+      </div>
+    </form>
+  );
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand-lockup" href="#" onClick={(event) => { event.preventDefault(); setView("ask"); }}>
-          <span className="brand-mark"><ShieldCheck size={20} strokeWidth={1.8} /></span>
-          <span className="brand-copy">
-            <strong>AEGIS<span>RAG</span></strong>
-          </span>
-        </a>
+        <button className="brand" onClick={() => setView("ask")}>
+          <span className="brand-mark"><ShieldCheck size={18} /></span>
+          AegisRAG
+        </button>
 
-        <nav className="primary-nav" aria-label="Main navigation">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                className={"nav-item" + (view === item.id ? " is-active" : "")}
-                onClick={() => setView(item.id)}
-                aria-current={view === item.id ? "page" : undefined}
-              >
-                <Icon size={18} strokeWidth={1.8} />
-                <span>{item.label}</span>
-                {view === item.id && <span className="nav-indicator" />}
-              </button>
-            );
-          })}
+        <nav className="nav" aria-label="Workspace">
+          {navItems.map(({ id, label, icon: Icon }) => (
+            <button key={id} onClick={() => setView(id)} aria-current={view === id ? "page" : undefined}>
+              <Icon size={17} />
+              <span>{label}</span>
+              {id === "library" && totalDocs !== null && <span className="nav-count">{totalDocs}</span>}
+            </button>
+          ))}
         </nav>
 
-        <div className="sidebar-library-summary">
-          <span className="sidebar-library-icon"><Database size={17} /></span>
-          <span>
-            <strong>Your library</strong>
-            <small>{totalDocs === null ? "Your files in one place" : totalDocs + (totalDocs === 1 ? " document indexed" : " documents indexed")}</small>
+        <button className="connection" onClick={() => setSettingsOpen(true)} aria-label={status + ". Open API settings"}>
+          <span className={"dot" + (online ? " is-online" : "")} />
+          <span className="connection-copy">
+            <strong>{status}</strong>
+            <small>{authenticated ? (health ? "Signed in · API v" + health.version : "Signed-in account") : "Sign-in required"}</small>
           </span>
-        </div>
-
-        <div className="sidebar-bottom">
-          <span className={"connection-indicator" + (online ? " is-online" : "")} />
-          <span className="sidebar-status">
-            <strong>{healthLoading ? "Checking connection" : online ? "Backend connected" : "Backend offline"}</strong>
-            <small>{online ? "Ready to answer questions" : "Check your API settings"}</small>
-          </span>
-        </div>
+          <Settings2 size={17} />
+        </button>
       </aside>
 
-      <main className="main-panel">
-        <header className="topbar">
-          <div className="breadcrumb">
-            <strong>Workspace</strong>
+      <main className="main">
+        <header className="page-head">
+          <div>
+            <h1>{page.title}</h1>
+            <p>{page.subtitle}</p>
           </div>
-          <div className="topbar-actions">
-            <div className={"api-status" + (online ? " is-online" : "")}>
-              <span className="connection-indicator" />
-              <span>{healthLoading ? "Connecting" : online ? "API connected" : "API disconnected"}</span>
-            </div>
-            <button
-              className="topbar-icon-button"
-              type="button"
-              onClick={() => setSettingsOpen((open) => !open)}
-              title="API settings"
-              aria-label="Open API settings"
-            >
+          <div className="page-head-actions">
+            {view === "ask" && messages.length > 0 && (
+              <button className="button" onClick={newConversation}><Plus size={16} /> New conversation</button>
+            )}
+            {view === "library" && (
+              <button className="button" onClick={() => void refreshDocs()} disabled={loadingDocs}>
+                <RefreshCw size={16} className={loadingDocs ? "is-spinning" : ""} /> Refresh
+              </button>
+            )}
+            <button className="icon-button header-settings" type="button" onClick={() => setSettingsOpen(true)} title="API settings" aria-label="Open API settings">
               <Settings2 size={17} />
             </button>
             <div className="account-control" ref={accountMenuRef}>
-              <button
-                className="account-trigger"
-                type="button"
-                onClick={() => setAccountMenuOpen((open) => !open)}
-                aria-haspopup="menu"
-                aria-expanded={accountMenuOpen}
-                aria-controls="account-menu"
-                aria-label="Open account menu"
-              >
+              <button className="account-trigger" type="button" onClick={() => setAccountMenuOpen((open) => !open)} aria-haspopup="menu" aria-expanded={accountMenuOpen} aria-controls="account-menu" aria-label="Open account menu">
                 <ProfileAvatar name={userName} imageUrl={userAvatarUrl} />
-                <span className="account-trigger-copy">
-                  <strong>{userName}</strong>
-                  <small>{userEmail}</small>
-                </span>
+                <span className="account-trigger-copy"><strong>{userName}</strong><small>{userEmail}</small></span>
                 <ChevronDown size={15} className="account-chevron" />
               </button>
               {accountMenuOpen && (
                 <div className="account-menu" id="account-menu" role="menu" aria-label="Account menu">
                   <div className="account-menu-header">
                     <ProfileAvatar name={userName} imageUrl={userAvatarUrl} large />
-                    <div className="account-menu-identity">
-                      <strong>{userName}</strong>
-                      <small title={userEmail}>{userEmail}</small>
-                      <span>Personal workspace</span>
-                    </div>
+                    <div className="account-menu-identity"><strong>{userName}</strong><small title={userEmail}>{userEmail}</small><span>Personal workspace</span></div>
                   </div>
                   <div className="account-menu-divider" />
-                  <button
-                    className="account-menu-item"
-                    type="button"
-                    role="menuitem"
-                    onClick={() => { setAccountMenuOpen(false); setSettingsOpen(true); }}
-                  >
-                    <Settings2 size={16} />
-                    <span>API settings</span>
-                    <small>Connection preferences</small>
+                  <button className="account-menu-item" type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setSettingsOpen(true); }}>
+                    <Settings2 size={16} /><span>API settings</span><small>Connection</small>
                   </button>
-                  <button
-                    className="account-menu-item account-menu-signout"
-                    type="button"
-                    role="menuitem"
-                    onClick={() => { setAccountMenuOpen(false); onSignOut(); }}
-                  >
-                    <LogOut size={16} />
-                    <span>Sign out</span>
+                  <button className="account-menu-item account-menu-signout" type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); onSignOut(); }}>
+                    <LogOut size={16} /><span>Sign out</span>
                   </button>
                 </div>
               )}
@@ -481,348 +509,241 @@ function Workspace({ accessToken, userEmail, userName, userAvatarUrl, onSignOut 
           </div>
         </header>
 
-        {settingsOpen && (
-          <section className="settings-panel" aria-label="API settings">
-            <div className="settings-heading">
-              <div>
-                <h2>Connection settings</h2>
-                <p>Choose the address of your AegisRAG backend.</p>
+        {notice && (
+          <div className="notice" role="status">
+            <CircleAlert size={17} />
+            <span>{notice}</span>
+            <button className="icon-button" onClick={() => setNotice("")} aria-label="Dismiss notice"><X size={16} /></button>
+          </div>
+        )}
+
+        {view === "ask" && (messages.length === 0 ? (
+          <section className="ask-start">
+            <h2>What do you want to find in your documents?</h2>
+            {composer}
+            <p className="hint">{currentMode.hint}</p>
+            <ul className="suggestions">
+              {SUGGESTIONS.map((text) => (
+                <li key={text}><button onClick={() => setQuestion(text)}>{text}</button></li>
+              ))}
+            </ul>
+          </section>
+        ) : (
+          <div className="ask-layout">
+            <section className="thread" aria-label="Conversation">
+              <div className="messages">
+                {messages.map((message) => message.role === "user" ? (
+                  <article className="question" key={message.id}>{message.content}</article>
+                ) : (
+                  <article className={"answer" + (message.error ? " is-error" : "")} key={message.id}>
+                    {message.error && <strong className="answer-failed"><CircleAlert size={16} /> Request failed</strong>}
+                    <div className="markdown">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          a: ({ href, children }) => href?.startsWith("#cite-") ? (
+                            <button
+                              className="cite"
+                              aria-label={"Show source " + href.slice(6)}
+                              aria-pressed={activeCitation?.messageId === message.id && activeCitation.sourceId === href.slice(6)}
+                              onClick={() => setActiveCitation({ messageId: message.id, sourceId: href.slice(6) })}
+                            >
+                              {children}
+                            </button>
+                          ) : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+                        }}
+                      >
+                        {linkCitations(message.content)}
+                      </ReactMarkdown>
+                    </div>
+                    {message.response && (
+                      <button className="answer-meta" onClick={() => setActiveCitation({ messageId: message.id, sourceId: "" })}>
+                        {message.response.sources.length} {message.response.sources.length === 1 ? "source" : "sources"}, {message.response.retrieved_count} of {message.response.candidate_count} passages used
+                        {!message.response.generation_used && ", no text generated"}
+                      </button>
+                    )}
+                  </article>
+                ))}
+                {asking && <div className="pending" role="status"><LoaderCircle size={17} className="is-spinning" /> Reading your documents</div>}
+                <div ref={threadEndRef} />
               </div>
-              <button className="icon-control close-control" onClick={() => setSettingsOpen(false)} aria-label="Close settings">
-                <X size={17} />
-              </button>
-            </div>
-            <div className="settings-fields settings-fields-single">
-              <label className="field">
-                <span>API base URL</span>
-                <input value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} placeholder="https://your-aegisrag-api.example.com" />
-              </label>
-            </div>
-            <div className="settings-footer">
-              <p>Your sign-in is handled securely. Keep API keys and database passwords on the server.</p>
-              <button className="button button-primary" onClick={applySettings}>
-                <Check size={16} /> Save changes
-              </button>
-            </div>
+              <div className="composer-dock">
+                {composer}
+                <p className="hint">Check the cited pages before relying on an answer for an important decision.</p>
+              </div>
+            </section>
+
+            <aside className="rail" aria-label="Sources">
+              <h2>Sources</h2>
+              {sources.length === 0 ? (
+                <p className="rail-empty">Sources cited by an answer appear here.</p>
+              ) : (
+                <ol>
+                  {sources.map((source) => {
+                    const selected = activeCitation?.messageId === focused?.id && activeCitation?.sourceId === source.source_id;
+                    return (
+                      <li key={source.source_id} className={selected ? "is-selected" : ""} ref={selected ? (node) => node?.scrollIntoView({ block: "nearest" }) : undefined}>
+                        <span className="source-id">{source.source_id}</span>
+                        <div>
+                          <strong>{source.source}</strong>
+                          <small>Page {source.page ?? "not available"}, passage {source.chunk_index ?? "not available"}</small>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+              {focused?.response && <p className="rail-method">{focused.response.retrieval_method}</p>}
+              {answerMode === "chat" && conversationId && <p className="rail-method">Thread <code>{conversationId}</code></p>}
+            </aside>
+          </div>
+        ))}
+
+        {view === "library" && (
+          <section className="content">
+            <label
+              className={"dropzone" + (dragActive ? " is-dragging" : "") + (uploading ? " is-uploading" : "")}
+              onDragOver={(event) => { event.preventDefault(); setDragActive(true); }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={onDropFile}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.docx,.txt,.md"
+                disabled={uploading}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  void handleUpload(file);
+                  event.currentTarget.value = "";
+                }}
+              />
+              {uploading ? <LoaderCircle size={26} className="is-spinning" /> : <CloudUpload size={26} />}
+              <strong>{uploading ? "Processing your document" : "Drop a file here, or click to browse"}</strong>
+              <small>PDF, DOCX, TXT or Markdown, up to 20 MB</small>
+            </label>
+            {uploadResult && (
+              <div className="feedback is-success" role="status">
+                <CircleCheck size={17} />
+                <span><strong>{uploadResult.filename} added.</strong> {uploadResult.chunks_created} passages created, {uploadResult.pages_read ?? "unknown"} pages read.</span>
+              </div>
+            )}
+            {uploadError && <div className="feedback is-error" role="alert"><CircleAlert size={17} /><span>{uploadError}</span></div>}
+
+            {!authenticated ? (
+              <div className="empty">
+                <h2>Connect to see your documents</h2>
+                <p>Sign in to access your personal document library.</p>
+              </div>
+            ) : loadingDocs ? (
+              <div className="empty"><LoaderCircle size={20} className="is-spinning" /><p>Loading documents</p></div>
+            ) : docs.length === 0 ? (
+              <div className="empty"><h2>No documents yet</h2><p>Upload a file above, then ask questions about it.</p></div>
+            ) : (
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Document</th><th>Passages</th><th>ID</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {docs.map((doc) => (
+                      <tr key={doc.document_id}>
+                        <td><span className="doc-name"><FileText size={17} />{doc.source}</span></td>
+                        <td>{doc.chunk_count}</td>
+                        <td><code title={doc.document_id}>{doc.document_id}</code></td>
+                        <td>
+                          <button className="icon-button document-delete-control" type="button" onClick={() => void removeDocument(doc.document_id)} disabled={deletingDocument === doc.document_id} title={"Delete " + doc.source} aria-label={"Delete " + doc.source}>
+                            {deletingDocument === doc.document_id ? <LoaderCircle size={15} className="is-spinning" /> : <Trash2 size={15} />}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
         )}
 
-        {notice && (
-          <div className="notice-banner" role="status">
-            <CircleAlert size={16} />
-            <span>{notice}</span>
-            <button onClick={() => setNotice("")} aria-label="Dismiss notice"><X size={15} /></button>
-          </div>
-        )}
-
-        <div className="page-content">
-          <div className="page-heading">
-            <div>
-              <h1>{page.title}</h1>
-              <p>{page.subtitle}</p>
-            </div>
-            {view === "ask" && messages.length > 0 && (
-              <button className="button button-secondary" onClick={newConversation}>
-                <Plus size={15} /> New conversation
+        {view === "search" && (
+          <section className="content">
+            <form className="search-bar" onSubmit={runSearch}>
+              <Search size={18} />
+              <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search your passages" aria-label="Search query" maxLength={2000} />
+              <button className="button button-primary" type="submit" disabled={searching || searchQuery.trim().length < 3}>
+                {searching && <LoaderCircle size={16} className="is-spinning" />}
+                {searching ? "Searching" : "Search"}
               </button>
-            )}
-            {view === "library" && (
-              <button className="button button-secondary" onClick={() => void refreshDocs()} disabled={loadingDocs}>
-                <RefreshCw size={15} className={loadingDocs ? "is-spinning" : ""} /> Refresh index
-              </button>
-            )}
-          </div>
-
-          {view === "ask" && (
-            <section className="ask-workspace">
-              <div className="response-mode-row">
-                <span>Answer style</span>
-                <div className="workflow-options" role="group" aria-label="Answer style">
-                  <button
-                    className={"workflow-option" + (answerMode === "standard" ? " selected" : "")}
-                    onClick={() => selectMode("standard")}
-                    aria-pressed={answerMode === "standard"}
-                    title="Search your files and answer with source citations"
-                  >Standard</button>
-                  <button
-                    className={"workflow-option" + (answerMode === "graph" ? " selected" : "")}
-                    onClick={() => selectMode("graph")}
-                    aria-pressed={answerMode === "graph"}
-                    title="Check answer claims and source coverage"
-                  >Verified</button>
-                  <button
-                    className={"workflow-option" + (answerMode === "chat" ? " selected" : "")}
-                    onClick={() => selectMode("chat")}
-                    aria-pressed={answerMode === "chat"}
-                    title="Continue a conversation with follow-up questions"
-                  >Follow-up chat</button>
-                </div>
+            </form>
+            <div className="search-options">
+              <div className="segmented" role="group" aria-label="Retrieval method">
+                {RETRIEVAL_MODES.map((mode) => (
+                  <button key={mode.id} aria-pressed={retrievalMode === mode.id} onClick={() => { setRetrievalMode(mode.id); setSearchData(null); }}>{mode.label}</button>
+                ))}
               </div>
+              <p className="hint">{RETRIEVAL_MODES.find((mode) => mode.id === retrievalMode)!.hint}</p>
+            </div>
 
-              {messages.length === 0 ? (
-                <section className="query-panel">
-                  <div className="query-panel-heading">
-                    <h2>What would you like to know?</h2>
-                  </div>
-                  <form onSubmit={submitQuestion}>
-                    <textarea
-                      className="query-input"
-                      value={question}
-                      onChange={(event) => setQuestion(event.target.value)}
-                      placeholder="Ask a question about your uploaded documents…"
-                      rows={4}
-                      maxLength={2000}
-                    />
-                    <div className="query-panel-footer">
-                      <span>Answers are based on your files and include sources.</span>
-                      <button className="button button-primary button-submit" type="submit" disabled={asking || question.trim().length < 3}>
-                        {asking ? <LoaderCircle size={17} className="is-spinning" /> : <ArrowUp size={17} />}
-                        {asking ? "Finding an answer…" : "Ask"}
-                      </button>
-                    </div>
-                  </form>
-                </section>
-              ) : (
-                <section className="conversation-panel">
-                  <div className="conversation-toolbar">
-                    <h2>Conversation</h2>
-                  </div>
-                  <div className="message-list">
-                    {messages.map((message) => (
-                      <article className={"message-row " + message.role} key={message.id}>
-                        <div className={"message-avatar " + message.role}>
-                          {message.role === "user" ? "U" : <ShieldCheck size={17} />}
-                        </div>
-                        <div className="message-content">
-                          <div className="message-author">
-                            <strong>{message.role === "user" ? "You" : "AegisRAG"}</strong>
-                            {message.error && <span className="text-error">Could not complete</span>}
-                          </div>
-                          <div className={"markdown-content" + (message.error ? " error-copy" : "")}>
-                            {message.role === "assistant"
-                              ? <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
-                              : <p>{message.content}</p>}
-                          </div>
-                          {message.response && (
-                            <div className="answer-evidence">
-                              {message.response.sources.length > 0 && (
-                                <div className="evidence-list">
-                                  <div className="evidence-list-heading">Sources ({message.response.sources.length})</div>
-                                  {message.response.sources.map((source) => (
-                                    <div className="evidence-item" key={source.source_id}>
-                                      <span className="evidence-id">{source.source_id}</span>
-                                      <span className="evidence-name">{source.source}</span>
-                                      <span className="evidence-location">Page {source.page ?? "—"} · Chunk {source.chunk_index ?? "—"}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </article>
-                    ))}
-                    {asking && (
-                      <div className="request-progress">
-                        <LoaderCircle size={16} className="is-spinning" />
-                        Retrieving passages and preparing the response…
+            {searchError && <div className="feedback is-error" role="alert"><CircleAlert size={17} /><span>{searchError}</span></div>}
+
+            {searchData && (searchData.results.length === 0 ? (
+              <div className="empty"><h2>No matching passages</h2><p>Try a broader query or another method.</p></div>
+            ) : (
+              <ol className="results">
+                {searchData.results.map((result, index) => {
+                  const metrics: [string, string | number | null | undefined][] = [
+                    ["Dense rank", result.dense_rank],
+                    ["BM25 rank", result.bm25_rank],
+                    ["RRF score", result.rrf_score?.toFixed(5)],
+                    ["Rerank score", result.rerank_score?.toFixed(4)],
+                    ["Distance", result.distance?.toFixed(4)],
+                    ["Dense distance", result.dense_distance?.toFixed(4)],
+                    ["BM25 score", result.bm25_score?.toFixed(4)],
+                  ];
+                  return (
+                    <li key={result.document_id + "-" + result.chunk_index + "-" + index}>
+                      <span className="rank">{index + 1}</span>
+                      <div>
+                        <h2>{result.source}</h2>
+                        <small>Page {result.page ?? "not available"}, passage {result.chunk_index ?? "not available"}</small>
+                        <p>{result.content}</p>
+                        <dl>
+                          {metrics.filter(([, value]) => value != null).map(([label, value]) => (
+                            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+                          ))}
+                        </dl>
                       </div>
-                    )}
-                  </div>
-                  <form className="followup-composer" onSubmit={submitQuestion}>
-                    <textarea value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a follow-up question…" rows={2} maxLength={2000} />
-                    <div className="followup-footer">
-                      <span>Ask a follow-up question</span>
-                      <button className="button button-primary" type="submit" disabled={asking || question.trim().length < 3}>
-                        Send <ArrowRight size={15} />
-                      </button>
-                    </div>
-                  </form>
-                </section>
-              )}
+                    </li>
+                  );
+                })}
+              </ol>
+            ))}
 
-              {messages.length === 0 && (
-                <div className="query-examples">
-                  <button onClick={() => setQuestion("Summarize the main ideas in my uploaded documents.")}>Summarise my documents</button>
-                  <button onClick={() => setQuestion("Explain the most important concepts in my uploaded documents.")}>Explain key concepts</button>
-                  <button onClick={() => setQuestion("List the important steps and explain each one.")}>Find important steps</button>
-                </div>
-              )}
-
-            </section>
-          )}
-
-          {view === "library" && (
-            <section className="library-workspace">
-
-              <section className="upload-card">
-                <div className="upload-card-heading">
-                  <div>
-                    <h2>Upload a document</h2>
-                    <p>Add a file to your library so you can ask questions about it.</p>
-                  </div>
-                </div>
-                <label
-                  className={"dropzone" + (dragActive ? " is-dragging" : "") + (uploading ? " is-uploading" : "")}
-                  onDragOver={(event) => { event.preventDefault(); setDragActive(true); }}
-                  onDragLeave={() => setDragActive(false)}
-                  onDrop={onDropFile}
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".pdf,.docx,.txt,.md"
-                    disabled={uploading}
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0];
-                      void handleUpload(file);
-                      event.currentTarget.value = "";
-                    }}
-                  />
-                  <span className="dropzone-icon">{uploading ? <LoaderCircle size={22} className="is-spinning" /> : <CloudUpload size={22} />}</span>
-                  <span className="dropzone-copy">
-                    <strong>{uploading ? "Adding your document…" : "Drag a file here, or browse"}</strong>
-                    <small>PDF, DOCX, TXT or Markdown · Maximum 20 MB</small>
-                  </span>
-                  <span className="button button-secondary browse-button">{uploading ? "Uploading" : "Browse files"}</span>
-                </label>
-                {uploadResult && (
-                  <div className="upload-feedback success-feedback">
-                    <CircleCheck size={17} />
-                    <div>
-                      <strong>{uploadResult.filename} added to the index</strong>
-                      <span>{uploadResult.chunks_created} passages created · {uploadResult.pages_read ?? "—"} pages extracted</span>
-                    </div>
-                  </div>
-                )}
-                {uploadError && <div className="upload-feedback error-feedback"><CircleAlert size={17} /><span>{uploadError}</span></div>}
-              </section>
-
-              <section className="document-table-card">
-                <div className="table-card-heading">
-                  <h2>Your library {totalDocs !== null ? <span className="table-count">({totalDocs})</span> : null}</h2>
-                </div>
-                {!authenticated ? (
-                  <div className="empty-state">
-                    <Database size={22} />
-                    <h3>Connect to the document index</h3>
-                    <p>Sign in to view your personal document library.</p>
-                    <button className="button button-primary" onClick={() => setSettingsOpen(true)}>Check connection</button>
-                  </div>
-                ) : loadingDocs ? (
-                  <div className="loading-state"><LoaderCircle size={17} className="is-spinning" /> Loading indexed documents…</div>
-                ) : docs.length === 0 ? (
-                  <div className="empty-state">
-                    <FolderOpen size={23} />
-                    <h3>No documents indexed</h3>
-                    <p>Upload a file above to make its contents available for retrieval.</p>
-                  </div>
-                ) : (
-                  <div className="table-scroll">
-                    <table className="document-table">
-                      <thead><tr><th>Document</th><th>Passages</th><th>Status</th><th>Actions</th></tr></thead>
-                      <tbody>
-                        {docs.map((doc) => (
-                          <tr key={doc.document_id}>
-                            <td><span className="document-cell-icon"><FileText size={16} /></span><strong>{doc.source}</strong></td>
-                            <td>{doc.chunk_count}</td>
-                            <td><span className="indexed-status"><span /> Ready</span></td>
-                            <td>
-                              <button
-                                className="icon-control document-delete-control"
-                                type="button"
-                                onClick={() => void removeDocument(doc.document_id)}
-                                disabled={deletingDocument === doc.document_id}
-                                title={"Delete " + doc.source}
-                                aria-label={"Delete " + doc.source}
-                              >
-                                {deletingDocument === doc.document_id ? <LoaderCircle size={15} className="is-spinning" /> : <Trash2 size={15} />}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-            </section>
-          )}
-
-          {view === "search" && (
-            <section className="retrieval-workspace">
-              <section className="search-tool-card">
-                <div className="search-card-heading">
-                  <div><h2>What are you looking for?</h2><p>Search the content of your uploaded documents.</p></div>
-                </div>
-                <div className="retrieval-methods" role="tablist" aria-label="Retrieval method">
-                  <button role="tab" aria-selected={retrievalMode === "dense"} className={retrievalMode === "dense" ? "selected" : ""} onClick={() => { setRetrievalMode("dense"); setSearchData(null); }}>Semantic</button>
-                  <button role="tab" aria-selected={retrievalMode === "hybrid"} className={retrievalMode === "hybrid" ? "selected" : ""} onClick={() => { setRetrievalMode("hybrid"); setSearchData(null); }}>Hybrid</button>
-                  <button role="tab" aria-selected={retrievalMode === "reranked"} className={retrievalMode === "reranked" ? "selected" : ""} onClick={() => { setRetrievalMode("reranked"); setSearchData(null); }}>Reranked</button>
-                </div>
-                <form className="retrieval-query-form" onSubmit={runSearch}>
-                  <Search size={18} />
-                  <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Enter a search query…" maxLength={2000} />
-                  <button className="button button-primary" type="submit" disabled={searching || searchQuery.trim().length < 3}>
-                    {searching ? <LoaderCircle size={15} className="is-spinning" /> : <Search size={15} />}
-                    {searching ? "Searching" : "Run retrieval"}
-                  </button>
-                </form>
-                <p className="method-description">
-                  {retrievalMode === "dense"
-                    ? "Finds passages with a similar meaning to your search."
-                    : retrievalMode === "hybrid"
-                      ? "Combines meaning and keyword matches for balanced results."
-                      : "Reorders the strongest matches to bring the most useful passages first."}
-                </p>
-              </section>
-
-              {searchError && <div className="upload-feedback error-feedback"><CircleAlert size={17} /><span>{searchError}</span></div>}
-
-              {searchData && (
-                <section className="retrieval-results-card">
-                  <div className="table-card-heading">
-                    <div><h2>Search results</h2><p>{searchData.result_count} matches for “{searchData.query}”</p></div>
-                  </div>
-                  {searchData.results.length === 0 ? (
-                    <div className="empty-state"><Search size={22} /><h3>No matching passages</h3><p>Try a broader query or another retrieval strategy.</p></div>
-                  ) : (
-                    <div className="retrieval-result-list">
-                      {searchData.results.map((result, index) => (
-                        <article className="retrieval-result" key={result.document_id + "-" + result.chunk_index + "-" + index}>
-                          <div className="result-number">{String(index + 1).padStart(2, "0")}</div>
-                          <div className="result-body">
-                            <div className="result-heading">
-                              <strong>{result.source}</strong>
-                              <span>Page {result.page ?? "—"} · Passage {result.chunk_index ?? "—"}</span>
-                            </div>
-                            <p>{result.content}</p>
-                            <div className="result-metrics">
-                              <span>Match {index + 1}</span>
-                            </div>
-                          </div>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              )}
-
-              {!searchData && !searching && !searchError && (
-                <div className="retrieval-empty">
-                  <div className="retrieval-empty-icon"><Search size={23} /></div>
-                  <h3>Search your library</h3>
-                  <p>Enter a phrase or question above to find matching passages in your documents.</p>
-                </div>
-              )}
-            </section>
-          )}
-        </div>
-
+            {!searchData && !searching && !searchError && (
+              <div className="empty"><h2>Run a search</h2><p>Results show each passage with its page and ranking scores.</p></div>
+            )}
+          </section>
+        )}
       </main>
+
+      {settingsOpen && (
+        <div className="overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setSettingsOpen(false); }}>
+          <form className="dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" onSubmit={(event) => { event.preventDefault(); applySettings(); }}>
+            <div className="dialog-head">
+              <h2 id="settings-title">API settings</h2>
+              <button type="button" className="icon-button" onClick={() => setSettingsOpen(false)} aria-label="Close settings"><X size={18} /></button>
+            </div>
+            <label>
+              API base URL
+              <input value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} placeholder="http://127.0.0.1:8000" />
+            </label>
+            <p>Your identity is managed by Supabase. The signed-in user session is sent to the API; no shared API token or provider key is stored in this browser.</p>
+            <button className="button button-primary" type="submit"><Check size={16} /> Save settings</button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
+
 
 export default function App() {
   return (
@@ -860,3 +781,4 @@ export default function App() {
     </AuthGate>
   );
 }
+
